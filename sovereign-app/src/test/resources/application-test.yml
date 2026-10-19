@@ -1,0 +1,14 @@
+# The test profile.
+#
+# Settlement is same-day by default so the bulk of the suite exercises the straight-through path.
+# SettlementDelayTest overrides it to three business days for T05, which needs the delay in the
+# context's configuration rather than in a method argument.
+sovereign:
+  trade-settlement-days: 0
+
+logging:
+  level:
+    io.sovereign: INFO
+    org.testcontainers: WARN
+    com.github.dockerjava: WARN
+    org.springframework.jdbc: WARN

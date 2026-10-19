@@ -26,6 +26,8 @@ import io.sovereign.domain.request.RequestStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -82,7 +84,15 @@ public class ReconciliationService {
         this.inputs = inputs;
     }
 
-    /** Every check, stored and returned. All must pass before the period may close. */
+    /**
+     * Every check, stored and returned. All must pass before the period may close.
+     *
+     * <p>Runs in its own transaction, deliberately. A failing check makes the caller abandon the
+     * close, which rolls its transaction back — and if the checks and breaks were written in that
+     * same transaction they would roll back with it, leaving an operator with a refused close and
+     * no record of why. The evidence has to outlive the failure it explains.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<CheckResult> runAll(String periodId) {
         DealingPeriodRow period = periods.require(periodId);
         PeriodResult result = recomputeResult(period);
