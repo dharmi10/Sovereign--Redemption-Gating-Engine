@@ -136,6 +136,17 @@ public class PeriodController {
         LocalDate effectiveAsOf = asOf != null ? asOf : commands.require(periodId).paymentDate();
         RunOutcome outcome = runner.run(periodId, effectiveAsOf);
 
+        // The runner's transaction has committed by now, so the failed checks and any breaks they
+        // raised are durable. Throwing here, outside that boundary, turns the outcome into the
+        // stable error code without discarding the evidence that explains it.
+        if (outcome.reconciliationFailed()) {
+            throw new SovereignException(SovereignProblem.RECONCILIATION_FAILED,
+                    "period " + periodId + " cannot close: " + outcome.stoppedBecause())
+                    .with("periodId", periodId)
+                    .with("failedChecks", outcome.failedChecks())
+                    .with("state", outcome.stateAfter().name());
+        }
+
         return new ApiDtos.RunView(outcome.periodId(), outcome.stateBefore().name(),
                 outcome.stateAfter().name(), outcome.stepsExecuted(), outcome.stoppedBecause(),
                 outcome.noOp());

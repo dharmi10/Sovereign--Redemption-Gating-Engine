@@ -1,0 +1,195 @@
+name: ci
+
+# Every push is tested; every main build is deployable. The pipeline is ordered so the cheapest
+# and most informative checks fail first: compile, then the domain's unit and property tests, then
+# architecture, then the integration suite, then coverage and mutation, then the image.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  JAVA_VERSION: "21"
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  domain:
+    name: domain tests, properties and architecture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      - name: Compile
+        run: mvn -B -ntp compile
+
+      # The domain module has no database and no Spring, so its whole suite — including 1,000
+      # generated cases per invariant — runs in seconds. If this fails, nothing else matters.
+      - name: Domain unit and property tests
+        run: mvn -B -ntp -pl sovereign-domain test
+
+      - name: Golden scenario digests
+        run: mvn -B -ntp -pl sovereign-sim -am test -DskipTests=false
+
+      - name: Architecture rules
+        run: mvn -B -ntp -pl sovereign-app -am test -Dtest=ArchitectureRules -DfailIfNoSpecifiedTests=false
+
+  integration:
+    name: integration tests against Postgres
+    runs-on: ubuntu-latest
+    needs: domain
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: sovereign
+          POSTGRES_USER: sovereign
+          POSTGRES_PASSWORD: sovereign
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sovereign -d sovereign"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      # A service container rather than Testcontainers: the suite needs one Postgres for the whole
+      # run, the runner already gives us one, and it removes docker-java from the critical path.
+      - name: Full test suite
+        env:
+          SOVEREIGN_TEST_DB_URL: jdbc:postgresql://localhost:5432/sovereign
+          SOVEREIGN_TEST_DB_USER: sovereign
+          SOVEREIGN_TEST_DB_PASSWORD: sovereign
+        run: mvn -B -ntp verify
+
+      - name: Upload JaCoCo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-reports
+          path: "*/target/site/jacoco/**"
+          if-no-files-found: ignore
+
+      - name: Upload surefire reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: "*/target/surefire-reports/**"
+          if-no-files-found: ignore
+
+  mutation:
+    name: mutation testing on the domain
+    runs-on: ubuntu-latest
+    needs: domain
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      # Line coverage proves the tests ran the code. A mutation score proves they would have
+      # noticed if the code were wrong, which is the claim actually worth making.
+      - name: PIT
+        run: mvn -B -ntp -pl sovereign-domain -am test-compile org.pitest:pitest-maven:mutationCoverage -DskipTests=false
+
+      - name: Upload PIT report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-report
+          path: sovereign-domain/target/pit-reports/**
+          if-no-files-found: ignore
+
+  image:
+    name: build and smoke-test the image
+    runs-on: ubuntu-latest
+    needs: [integration, mutation]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: sovereign:${{ github.sha }}
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The smoke test is the T01 flow end to end against a throwaway Postgres. An image that
+      # starts is not the same as an image that works.
+      - name: Smoke test the image
+        run: |
+          docker network create sovereign-smoke
+          docker run -d --name smoke-db --network sovereign-smoke \
+            -e POSTGRES_DB=sovereign -e POSTGRES_USER=sovereign -e POSTGRES_PASSWORD=sovereign \
+            postgres:16-alpine
+          for i in $(seq 1 30); do
+            docker exec smoke-db pg_isready -U sovereign && break
+            sleep 2
+          done
+          docker run -d --name smoke-app --network sovereign-smoke -p 8080:8080 \
+            -e SOVEREIGN_DB_URL=jdbc:postgresql://smoke-db:5432/sovereign \
+            -e SOVEREIGN_DB_USER=sovereign -e SOVEREIGN_DB_PASSWORD=sovereign \
+            sovereign:${{ github.sha }}
+          ./scripts/smoke-test.sh http://localhost:8080
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs smoke-app || true
+
+      - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push to GHCR
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+          cache-from: type=gha

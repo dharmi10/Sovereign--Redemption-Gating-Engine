@@ -145,7 +145,13 @@ public class PeriodRunner {
                 stoppedBecause = "waiting for payments to settle";
                 return new RunOutcome(periodId, before, PeriodState.SETTLING, steps, stoppedBecause, false);
             }
-            closePeriod(period);
+            steps.add("reconcile");
+            List<String> failedChecks = closePeriod(period);
+            if (!failedChecks.isEmpty()) {
+                return new RunOutcome(periodId, before, PeriodState.SETTLING, steps,
+                        "reconciliation failed: " + String.join(", ", failedChecks),
+                        false, failedChecks);
+            }
             steps.add("close");
             state = PeriodState.CLOSED;
         }
@@ -372,17 +378,27 @@ public class PeriodRunner {
 
     // --- step 4: close ---------------------------------------------------------------------
 
-    private void closePeriod(DealingPeriodRow period) {
+    /**
+     * Runs the §7 checks and closes the period, or reports why it could not.
+     *
+     * <p>Deliberately returns rather than throwing on a failed check. Throwing would roll this
+     * transaction back, and the checks and breaks written moments earlier would roll back with it
+     * — leaving an operator with a refused close and no record of why. Returning lets the
+     * evidence commit; the HTTP layer turns the outcome into {@code RECONCILIATION_FAILED}
+     * outside the transaction boundary.
+     *
+     * @return the names of the checks that failed, empty when the period closed
+     */
+    private List<String> closePeriod(DealingPeriodRow period) {
         List<CheckResult> checks = reconciliation.runAll(period.periodId());
-        if (checks.stream().anyMatch(check -> !check.passed())) {
-            String failed = checks.stream()
-                    .filter(check -> !check.passed())
-                    .map(check -> check.name() + ": " + check.detail())
-                    .findFirst().orElse("unknown");
-            throw new SovereignException(SovereignProblem.RECONCILIATION_FAILED, failed)
-                    .with("periodId", period.periodId())
-                    .with("failedChecks", checks.stream().filter(check -> !check.passed())
-                            .map(CheckResult::name).toList());
+        List<String> failed = checks.stream()
+                .filter(check -> !check.passed())
+                .map(CheckResult::name)
+                .toList();
+
+        if (!failed.isEmpty()) {
+            log.warn("period={} cannot close; checks failed: {}", period.periodId(), failed);
+            return failed;
         }
 
         String stream = NewEvent.periodStream(period.periodId());
@@ -396,6 +412,7 @@ public class PeriodRunner {
         log.info("period={} step=close checksPassed={}", period.periodId(), checks.size());
 
         faults.ifPresent(injector -> injector.checkpoint(FaultInjector.AFTER_RECONCILIATION));
+        return List.of();
     }
 
     // --- re-running a closed period --------------------------------------------------------

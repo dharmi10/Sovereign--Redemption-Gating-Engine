@@ -1,0 +1,48 @@
+# One command to a running Sovereign: `docker compose up`.
+#
+# Flyway migrates on startup, so the database is built from the versioned migrations rather than
+# from a dump — the same way it is in the cloud.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: sovereign
+      POSTGRES_USER: sovereign
+      POSTGRES_PASSWORD: sovereign
+    ports:
+      # Published so the integration suite can run against it:
+      #   SOVEREIGN_TEST_DB_URL=jdbc:postgresql://localhost:55432/sovereign mvn verify
+      - "55432:5432"
+    volumes:
+      - sovereign-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sovereign -d sovereign"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-dev}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SOVEREIGN_DB_URL: jdbc:postgresql://db:5432/sovereign
+      SOVEREIGN_DB_USER: sovereign
+      SOVEREIGN_DB_PASSWORD: sovereign
+      SOVEREIGN_TRADE_SETTLEMENT_DAYS: "0"
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O-", "http://localhost:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+
+volumes:
+  sovereign-db:

@@ -17,14 +17,30 @@ public record RunOutcome(
         PeriodState stateAfter,
         List<String> stepsExecuted,
         String stoppedBecause,
-        boolean noOp) {
+        boolean noOp,
+        List<String> failedChecks) {
 
     public RunOutcome {
         stepsExecuted = List.copyOf(stepsExecuted);
+        failedChecks = List.copyOf(failedChecks);
+    }
+
+    public RunOutcome(String periodId, PeriodState stateBefore, PeriodState stateAfter,
+                      List<String> stepsExecuted, String stoppedBecause, boolean noOp) {
+        this(periodId, stateBefore, stateAfter, stepsExecuted, stoppedBecause, noOp, List.of());
     }
 
     public static RunOutcome noOp(String periodId, PeriodState state, String reason) {
-        return new RunOutcome(periodId, state, state, List.of(), reason, true);
+        return new RunOutcome(periodId, state, state, List.of(), reason, true, List.of());
+    }
+
+    /**
+     * True when the period reached settling but a reconciliation check refused the close. The
+     * checks and any breaks they raised are committed; this is what the HTTP layer turns into
+     * {@code RECONCILIATION_FAILED}.
+     */
+    public boolean reconciliationFailed() {
+        return !failedChecks.isEmpty();
     }
 
     public boolean advanced() {

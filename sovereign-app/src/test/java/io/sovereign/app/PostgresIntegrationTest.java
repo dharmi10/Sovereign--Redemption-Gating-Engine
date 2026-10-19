@@ -183,7 +183,10 @@ public abstract class PostgresIntegrationTest {
         runner.run(PERIOD_ID, PAYMENT_DATE);
         settleAllPayments();
         uploadMatchingPositionFile();
-        runner.run(PERIOD_ID, PAYMENT_DATE);
+        io.sovereign.app.command.RunOutcome outcome = runner.run(PERIOD_ID, PAYMENT_DATE);
+        if (outcome.reconciliationFailed()) {
+            throw new AssertionError("the period could not close: " + outcome.stoppedBecause());
+        }
     }
 
     protected void settleAllPayments() {

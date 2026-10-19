@@ -41,10 +41,13 @@ class ReconciliationAndReportingTest extends PostgresIntegrationTest {
 
         // No transfer agent file yet, so register-versus-TA cannot pass and the period must not
         // close. A fund that closes a period it cannot reconcile has no idea what it owns.
-        assertThatThrownBy(() -> runner.run(PERIOD_ID, PAYMENT_DATE))
-                .isInstanceOf(SovereignException.class)
-                .extracting(e -> ((SovereignException) e).problem())
-                .isEqualTo(SovereignProblem.RECONCILIATION_FAILED);
+        var refused = runner.run(PERIOD_ID, PAYMENT_DATE);
+        assertThat(refused.reconciliationFailed()).isTrue();
+        assertThat(refused.failedChecks()).contains(ReconciliationService.REGISTER_VS_TA);
+        assertThat(refused.stateAfter()).isEqualTo(io.sovereign.domain.period.PeriodState.SETTLING);
+        assertThat(reconciliation.checksFor(PERIOD_ID))
+                .as("the evidence survives the refused close")
+                .isNotEmpty();
 
         uploadMatchingPositionFile();
         runner.run(PERIOD_ID, PAYMENT_DATE);
@@ -81,8 +84,7 @@ class ReconciliationAndReportingTest extends PostgresIntegrationTest {
         positions.put("A", Units.ofMicro(positions.get("A").microUnits() + 1L));
         transferAgent.uploadPositionFile(FUND_ID, DEALING_DATE, positions);
 
-        assertThatThrownBy(() -> runner.run(PERIOD_ID, PAYMENT_DATE))
-                .isInstanceOf(SovereignException.class);
+        assertThat(runner.run(PERIOD_ID, PAYMENT_DATE).reconciliationFailed()).isTrue();
 
         List<ReconciliationBreak> breaks = reconciliation.breaksFor(PERIOD_ID);
         assertThat(breaks).hasSize(1);
@@ -112,8 +114,7 @@ class ReconciliationAndReportingTest extends PostgresIntegrationTest {
         positions.remove("C");
         transferAgent.uploadPositionFile(FUND_ID, DEALING_DATE, positions);
 
-        assertThatThrownBy(() -> runner.run(PERIOD_ID, PAYMENT_DATE))
-                .isInstanceOf(SovereignException.class);
+        assertThat(runner.run(PERIOD_ID, PAYMENT_DATE).reconciliationFailed()).isTrue();
 
         assertThat(reconciliation.breaksFor(PERIOD_ID))
                 .singleElement()
@@ -150,8 +151,7 @@ class ReconciliationAndReportingTest extends PostgresIntegrationTest {
         positions.put("GHOST", Units.ofWhole(5_000));
         transferAgent.uploadPositionFile(FUND_ID, DEALING_DATE, positions);
 
-        assertThatThrownBy(() -> runner.run(PERIOD_ID, PAYMENT_DATE))
-                .isInstanceOf(SovereignException.class);
+        assertThat(runner.run(PERIOD_ID, PAYMENT_DATE).reconciliationFailed()).isTrue();
 
         assertThat(reconciliation.breaksFor(PERIOD_ID))
                 .singleElement()

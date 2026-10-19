@@ -26,8 +26,6 @@ import io.sovereign.domain.request.RequestStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -87,12 +85,17 @@ public class ReconciliationService {
     /**
      * Every check, stored and returned. All must pass before the period may close.
      *
-     * <p>Runs in its own transaction, deliberately. A failing check makes the caller abandon the
-     * close, which rolls its transaction back — and if the checks and breaks were written in that
-     * same transaction they would roll back with it, leaving an operator with a refused close and
-     * no record of why. The evidence has to outlive the failure it explains.
+     * <p>Joins the caller's transaction. An earlier version ran this in its own
+     * {@code REQUIRES_NEW} transaction so that a failing check's evidence would survive the
+     * caller abandoning the close — but that deadlocks: inserting a {@code reconciliation_checks}
+     * row takes a foreign-key share lock on the {@code dealing_periods} row that the caller has
+     * already updated, so the inner transaction waits on the outer one, which is waiting on it.
+     *
+     * <p>The evidence is preserved instead by {@link io.sovereign.app.command.PeriodRunner} not
+     * throwing on a failed check: it returns an outcome saying the period could not close, its
+     * transaction commits with the checks and breaks in it, and the HTTP layer turns that outcome
+     * into {@code RECONCILIATION_FAILED} outside the transaction boundary.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<CheckResult> runAll(String periodId) {
         DealingPeriodRow period = periods.require(periodId);
         PeriodResult result = recomputeResult(period);
