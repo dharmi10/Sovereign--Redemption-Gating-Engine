@@ -1,0 +1,50 @@
+# Baseline: a semi-liquid fund working as advertised.
+#
+# Demand sits below the 5% cap, new money keeps arriving, and the loan book pays a steady coupon
+# with some principal repaying each quarter. The hypothesis is that the gate stays OPEN in every
+# period and coverage holds above 1.0 — but the committed golden output is whatever the engine
+# actually produces, reviewed by hand once and then frozen by digest.
+#
+# Every rate is an integer. Basis points for shares of NAV, parts per thousand for proportions.
+
+name: baseline
+description: Demand below the cap, steady inflows and coupons. The fund should never gate.
+periods: 6
+policyVersion: 1
+
+fund:
+  fundId: northbank-pc-1
+  investorCount: 200
+  totalUnitsWhole: 10000000        # 10,000,000 units
+  navPerUnitMicro: 10000000        # $10.000000, so NAV is $100,000,000
+  sleeveSharePermille: 150         # 15% of NAV in the liquid sleeve, per §1
+  cashShareOfSleevePermille: 200   # 3% of NAV in cash
+  tbillShareOfSleevePermille: 300  # 4.5% of NAV in T-bills
+  tbillHaircutBasisPoints: 50      # 0.50%
+  loanHaircutBasisPoints: 300      # 3.00%
+  minimumHoldingCents: 2500000     # $25,000
+
+# Gross redemption demand as a share of NAV. The cap is 5% (500 bp), so 300 bp is comfortable.
+redemptionDemandPctNavBasisPoints: [300, 280, 320, 300, 290, 310]
+
+# Share of demand coming from the ten largest holders.
+demandConcentrationPermille: [300]
+
+# New money as a share of NAV. Inflows roughly match outflows here.
+subscriptionInflowPctNavBasisPoints: [320, 300, 300, 310, 300, 300]
+
+# The loan book holds its marks.
+illiquidMarkChangeBasisPoints: [0]
+
+# 9% annual coupon, pro-rated to the quarter by the runner.
+couponYieldAnnualBasisPoints: [900]
+
+# 1.5% of the book repays each quarter and lands in sleeve cash.
+principalRepaymentBasisPoints: [150]
+
+# Haircuts as the policy states them.
+haircutMultiplierPermille: [1000]
+
+settlementDelayDays: [0]
+overRequestFactorPermille: [1000]
+carryForward: false

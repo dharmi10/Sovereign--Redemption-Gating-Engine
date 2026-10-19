@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: sovereign
+  datasource:
+    url: ${SOVEREIGN_DB_URL:jdbc:postgresql://localhost:5432/sovereign}
+    username: ${SOVEREIGN_DB_USER:sovereign}
+    password: ${SOVEREIGN_DB_PASSWORD:sovereign}
+    hikari:
+      maximum-pool-size: 10
+      # Every command is one short transaction. A long-running one here means a step is doing
+      # something it should not, so the timeout is deliberately tight.
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+      indent-output: false
+  mvc:
+    problemdetails:
+      enabled: true
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: always
+  shutdown: graceful
+
+sovereign:
+  # Business days a funding trade takes to settle. Zero means same-day, which is what the golden
+  # scenarios use; T05 raises it to prove a period stays in FUNDING until its sales settle.
+  trade-settlement-days: ${SOVEREIGN_TRADE_SETTLEMENT_DAYS:0}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+
+springdoc:
+  api-docs:
+    path: /openapi
+  swagger-ui:
+    path: /docs
+
+logging:
+  level:
+    root: INFO
+    io.sovereign: INFO
+  pattern:
+    # Structured enough to grep a period's whole life out of a log, which is the point of putting
+    # periodId, requestId and causationId on every decision line.
+    console: '{"ts":"%d{yyyy-MM-dd''T''HH:mm:ss.SSSXXX}","level":"%p","logger":"%logger{36}","thread":"%t","message":"%replace(%m){''"'',''\\"''}"}%n'

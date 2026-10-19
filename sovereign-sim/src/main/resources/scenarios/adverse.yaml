@@ -1,0 +1,49 @@
+# Adverse: demand above the cap, inflows drying up, marks drifting down.
+#
+# This is the scenario that shows what the cap is for. Demand runs at 7% to 12% of NAV against a
+# 5% cap, so the fund pro-rates from the first stressed period — but it pro-rates at the cap, by
+# choice, not because it has run out of liquid assets. The hypothesis is that coverage drifts below
+# 1.0 as the sleeve is drawn down faster than coupons refill it.
+
+name: adverse
+description: Demand above the cap for several periods, inflows fall away, modest mark-downs.
+periods: 6
+policyVersion: 1
+
+fund:
+  fundId: northbank-pc-1
+  investorCount: 200
+  totalUnitsWhole: 10000000
+  navPerUnitMicro: 10000000
+  sleeveSharePermille: 150
+  cashShareOfSleevePermille: 200
+  tbillShareOfSleevePermille: 300
+  tbillHaircutBasisPoints: 50
+  loanHaircutBasisPoints: 300
+  minimumHoldingCents: 2500000
+
+# Demand climbs well past the 500 bp cap and stays there.
+redemptionDemandPctNavBasisPoints: [700, 900, 1100, 1200, 1200, 1100]
+
+# Stress concentrates somewhat, but stays broad. Concentrating most of the demand on the ten
+# largest holders would exhaust their holdings within three periods, after which demand would
+# mechanically collapse and the scenario would stop being adverse — an artefact of the roster, not
+# a finding about the fund. The severe scenario deliberately does concentrate, to show that effect.
+demandConcentrationPermille: [150, 180, 200, 220, 220, 220]
+
+# New money stops. This is the part that actually breaks an evergreen fund: it is built on the
+# assumption that subscriptions partly fund redemptions.
+subscriptionInflowPctNavBasisPoints: [200, 100, 50, 0, 0, 0]
+
+# Modest credit deterioration in the loan book.
+illiquidMarkChangeBasisPoints: [0, -50, -100, -150, -100, -50]
+
+couponYieldAnnualBasisPoints: [900]
+principalRepaymentBasisPoints: [150, 150, 100, 100, 100, 100]
+
+# Haircuts widen a little as liquidity thins.
+haircutMultiplierPermille: [1000, 1100, 1200, 1300, 1300, 1200]
+
+settlementDelayDays: [0]
+overRequestFactorPermille: [1000]
+carryForward: false

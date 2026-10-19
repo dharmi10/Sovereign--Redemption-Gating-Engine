@@ -1,0 +1,55 @@
+# Severe: a run on the fund.
+#
+# Sustained demand at multiples of the cap, no new money at all, haircuts roughly doubled and
+# settlement delayed. The hypothesis is that the gate moves from PRORATED_BY_CAP to
+# LIMITED_BY_LIQUIDITY — the fund can no longer reach its own cap — and then signals GATED_NEXT.
+#
+# Carry-forward is on here, which is the interesting part: it keeps the queue, and the queue is
+# what shows whether patience is rewarded or whether a backlog forms that never clears. Run this
+# scenario under both fairness modes and compare; that comparison is the argument §5 asks you to
+# have a view on.
+
+name: severe
+description: Sustained demand at multiples of the cap, no inflows, wider haircuts, settlement delays.
+periods: 8
+policyVersion: 1
+
+fund:
+  fundId: northbank-pc-1
+  investorCount: 200
+  totalUnitsWhole: 10000000
+  navPerUnitMicro: 10000000
+  sleeveSharePermille: 150
+  cashShareOfSleevePermille: 200
+  tbillShareOfSleevePermille: 300
+  tbillHaircutBasisPoints: 50
+  loanHaircutBasisPoints: 300
+  minimumHoldingCents: 2500000
+
+# Three to five times the cap, every period.
+redemptionDemandPctNavBasisPoints: [1500, 2000, 2500, 2500, 2000, 1800, 1500, 1200]
+
+# Almost all of it from the largest holders, who have the best information and move first.
+demandConcentrationPermille: [700, 800, 800, 800, 750, 750, 700, 700]
+
+# Nothing coming in.
+subscriptionInflowPctNavBasisPoints: [0]
+
+# Real credit losses in the book.
+illiquidMarkChangeBasisPoints: [-100, -200, -300, -300, -200, -150, -100, -50]
+
+# The book still pays, which is the whole point about private credit being cash-generative.
+couponYieldAnnualBasisPoints: [900, 900, 850, 800, 800, 800, 850, 850]
+principalRepaymentBasisPoints: [150, 100, 50, 50, 50, 100, 100, 150]
+
+# Haircuts roughly double as the market for liquid loans dries up.
+haircutMultiplierPermille: [1200, 1500, 2000, 2000, 1800, 1600, 1400, 1200]
+
+# Sales take three business days to settle, so payouts wait on cash actually arriving.
+settlementDelayDays: [3]
+
+# Investors over-request, inflating demand to game the pro-rata fraction. This is the behaviour
+# PRO_RATA_CANCEL rewards, and the reason carry-forward is worth arguing for.
+overRequestFactorPermille: [1200, 1300, 1500, 1500, 1400, 1300, 1200, 1100]
+
+carryForward: true
