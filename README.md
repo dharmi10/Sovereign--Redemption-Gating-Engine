@@ -6,7 +6,7 @@
 ![postgres](https://img.shields.io/badge/PostgreSQL-16-336791)
 ![domain line coverage](https://img.shields.io/badge/domain%20line%20coverage-95.2%25-brightgreen)
 ![mutation score](https://img.shields.io/badge/domain%20mutation%20score-87%25-brightgreen)
-![app line coverage](https://img.shields.io/badge/app%20line%20coverage-91.5%25-brightgreen)
+![app line coverage](https://img.shields.io/badge/app%20line%20coverage-91.6%25-brightgreen)
 ![tests](https://img.shields.io/badge/tests-251-brightgreen)
 
 Sovereign decides, each dealing period, **how much of a semi-liquid private credit fund each
@@ -119,8 +119,14 @@ compose database, which is faster and does not depend on your Docker Desktop bui
 
 ```bash
 docker compose up -d db
-SOVEREIGN_TEST_DB_URL=jdbc:postgresql://localhost:55432/sovereign mvn verify
+SOVEREIGN_TEST_DB_URL=jdbc:postgresql://localhost:55432/sovereign_test mvn verify
 ```
+
+**Note the `_test` suffix.** The suite truncates every table before each test — it has to — so it
+gets its own database on that server, created by [`scripts/init-test-db.sql`](scripts/init-test-db.sql)
+when the volume is first made. Point it at plain `/sovereign` instead and it will cheerfully wipe
+whatever the running service has in it, and you will find out much later, as a 404 on a period
+that definitely existed. If your volume predates this, `docker compose down -v` once to recreate it.
 
 Mutation testing, and regenerating the simulator's golden files after reviewing a diff by hand:
 
@@ -519,7 +525,7 @@ scripts/            smoke-test.sh — the T01 walkthrough, run by CI against the
 1. **domain** — compile, 180 domain tests and property checks, golden scenario digests, ArchUnit
 2. **console** — `tsc --noEmit` under `strict`, then the production bundle
 3. **integration** — the full suite against a Postgres service container; JaCoCo gates at 90%
-   (domain, actual 95.2%) and 75% (app, actual 91.5%)
+   (domain, actual 95.2%) and 75% (app, actual 91.6%)
 4. **mutation** — PIT on the domain, threshold 75%
 5. **image** — multi-stage build (console, then service), then the T01 smoke test against a
    throwaway Postgres

@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
@@ -451,6 +452,24 @@ class ApiWalkthroughTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.period.otherFillFraction.percent").value("87.4989"))
                 .andExpect(jsonPath("$.period.capacityDeltaCents").value(20_000_000L))
                 .andExpect(jsonPath("$.perInvestor", hasSize(3)));
+
+        // The counterfactual a board asks about the levy: same allocations, same payouts, but
+        // the cost of the liquidity moves off the investors who stayed. The API has to carry the
+        // levy columns for that to be answerable over HTTP at all.
+        policies.publish(Policy.builder(8)
+                .antiDilutionLevy(io.sovereign.domain.money.Rate.ONE).build());
+
+        mvc().perform(post("/periods/2026Q4/replay").param("policyVersion", "8"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.period.baseLevyCharged.formatted").value("0.00"))
+                .andExpect(jsonPath("$.period.otherLevyCharged.formatted").value("7731.96"))
+                .andExpect(jsonPath("$.period.levyChargedDeltaCents").value(773_196L))
+                .andExpect(jsonPath("$.period.haircutCostDeltaCents").value(0L))
+                // A levy is a transfer, not a decision: nobody's allocation or gross payout moves.
+                .andExpect(jsonPath("$.perInvestor[0].allocatedUnitsDelta").value(0L))
+                .andExpect(jsonPath("$.perInvestor[0].payoutDeltaCents").value(0L))
+                .andExpect(jsonPath("$.perInvestor[*].levyDeltaCents",
+                        contains(386_593, 289_945, 96_658)));
 
         mvc().perform(post("/periods/2026Q4/replay").param("policyVersion", "99"))
                 .andExpect(status().isNotFound())

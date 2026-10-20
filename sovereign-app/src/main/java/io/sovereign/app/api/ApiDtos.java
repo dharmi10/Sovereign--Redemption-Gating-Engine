@@ -368,6 +368,9 @@ public final class ApiDtos {
             MoneyView basePayout,
             MoneyView otherPayout,
             long payoutDeltaCents,
+            MoneyView baseLevy,
+            MoneyView otherLevy,
+            long levyDeltaCents,
             String baseDisposition,
             String otherDisposition) {
 
@@ -381,6 +384,9 @@ public final class ApiDtos {
                     MoneyView.of(diff.basePayout()),
                     MoneyView.of(diff.otherPayout()),
                     diff.payoutDeltaCents(),
+                    MoneyView.of(diff.baseLevy()),
+                    MoneyView.of(diff.otherLevy()),
+                    diff.levyDeltaCents(),
                     diff.baseDisposition().name(),
                     diff.otherDisposition().name());
         }
@@ -397,6 +403,9 @@ public final class ApiDtos {
             MoneyView baseHaircutCost,
             MoneyView otherHaircutCost,
             long haircutCostDeltaCents,
+            MoneyView baseLevyCharged,
+            MoneyView otherLevyCharged,
+            long levyChargedDeltaCents,
             RateView baseCoverageRatio,
             RateView otherCoverageRatio,
             int baseTradeCount,
@@ -414,6 +423,9 @@ public final class ApiDtos {
                     MoneyView.of(diff.baseHaircutCost()),
                     MoneyView.of(diff.otherHaircutCost()),
                     diff.haircutCostDeltaCents(),
+                    MoneyView.of(diff.baseLevyCharged()),
+                    MoneyView.of(diff.otherLevyCharged()),
+                    diff.levyChargedDeltaCents(),
                     RateView.of(diff.baseCoverageRatio()),
                     RateView.of(diff.otherCoverageRatio()),
                     diff.baseTradeCount(),
