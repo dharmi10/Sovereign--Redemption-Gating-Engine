@@ -6,7 +6,7 @@
 ![postgres](https://img.shields.io/badge/PostgreSQL-16-336791)
 ![domain line coverage](https://img.shields.io/badge/domain%20line%20coverage-95.2%25-brightgreen)
 ![mutation score](https://img.shields.io/badge/domain%20mutation%20score-87%25-brightgreen)
-![app line coverage](https://img.shields.io/badge/app%20line%20coverage-91.6%25-brightgreen)
+![app line coverage](https://img.shields.io/badge/app%20line%20coverage-91.5%25-brightgreen)
 ![tests](https://img.shields.io/badge/tests-251-brightgreen)
 
 Sovereign decides, each dealing period, **how much of a semi-liquid private credit fund each
@@ -591,7 +591,7 @@ gate on `domain`; `image` gates on all three before it; and only `main` pushes a
 1. **domain** — compile, 180 domain tests and property checks, golden scenario digests, ArchUnit
 2. **console** — `tsc --noEmit` under `strict`, then the production bundle
 3. **integration** — the full suite against a Postgres service container; JaCoCo gates at 90%
-   (domain, actual 95.2%) and 75% (app, actual 91.6%)
+   (domain, actual 95.2%) and 75% (app, actual 91.5%)
 4. **mutation** — PIT on the domain, threshold 75%
 5. **image** — multi-stage build (console, then service), then the T01 smoke test against a
    throwaway Postgres

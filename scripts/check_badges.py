@@ -183,15 +183,19 @@ def main() -> int:
 
     claims = [
         # The badge block. Each is found by its own label, so reordering the badges is harmless.
-        Claim("badge: domain coverage", r"domain%20line%20coverage-([0-9.]+)%25", domain),
-        Claim("badge: app coverage", r"app%20line%20coverage-([0-9.]+)%25", app),
+        # Line coverage is not bit-reproducible across machines either: a different JDK patch,
+        # a connection-error path taken on a slower box, a branch that only runs when a
+        # container is cold. CI measured app coverage 0.1 below a laptop and failed the build
+        # over it, which is noise wearing the costume of a false claim.
+        Claim("badge: domain coverage", r"domain%20line%20coverage-([0-9.]+)%25", domain, 0.5),
+        Claim("badge: app coverage", r"app%20line%20coverage-([0-9.]+)%25", app, 0.5),
         # PIT's score moves with machine speed, so it gets room; the others are reproducible.
         Claim("badge: mutation score", r"domain%20mutation%20score-([0-9.]+)%25", mutation, 3.0),
         Claim("badge: test count", r"badge/tests-([0-9]+)-", tests),
         # The same figures repeated in prose, where they rot just as easily.
         Claim("prose: mutation score", r"\*\*([0-9.]+)% mutation score on the domain\.?\*\*", mutation, 3.0),
-        Claim("prose: domain coverage", r"domain, actual ([0-9.]+)%", domain),
-        Claim("prose: app coverage", r"app, actual ([0-9.]+)%", app),
+        Claim("prose: domain coverage", r"domain, actual ([0-9.]+)%", domain, 0.5),
+        Claim("prose: app coverage", r"app, actual ([0-9.]+)%", app, 0.5),
         Claim("prose: domain test count", r"([0-9]+) domain tests and property checks", domain_tests),
     ]
 
