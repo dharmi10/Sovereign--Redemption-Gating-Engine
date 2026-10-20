@@ -45,8 +45,12 @@ jobs:
       - name: Golden scenario digests
         run: mvn -B -ntp -pl sovereign-sim -am test -DskipTests=false
 
+      # The property is `surefire.failIfNoSpecifiedTests`, not `failIfNoSpecifiedTests`. With the
+      # unprefixed name surefire ignores it, and because `-am` also builds sovereign-domain and
+      # sovereign-sim — neither of which contains a class called ArchitectureRules — the build
+      # fails with "No tests matching pattern" before it ever reaches the rules.
       - name: Architecture rules
-        run: mvn -B -ntp -pl sovereign-app -am test -Dtest=ArchitectureRules -DfailIfNoSpecifiedTests=false
+        run: mvn -B -ntp -pl sovereign-app -am test -Dtest=ArchitectureRules -Dsurefire.failIfNoSpecifiedTests=false
 
   # The console is a static bundle with no runtime of its own, so there is nothing to test against
   # a server: what can break is the type contract with the API, and `npm run build` typechecks
@@ -110,9 +114,11 @@ jobs:
 
       # The README states coverage and a test count as badges. A number nobody checks is worth
       # nothing, so the build checks them: this fails if the README has drifted from the reports
-      # this run just produced. Regenerate with `python scripts/check_badges.py --fix`.
+      # this run just produced. Regenerate with `python3 scripts/check_badges.py --fix`.
       - name: README claims match the build
-        run: python scripts/check_badges.py --only coverage && python scripts/check_badges.py --only "test count"
+        run: |
+          python3 scripts/check_badges.py --only coverage
+          python3 scripts/check_badges.py --only "test count"
 
       - name: Upload JaCoCo reports
         if: always()
@@ -150,7 +156,7 @@ jobs:
         run: mvn -B -ntp -pl sovereign-domain -am test-compile org.pitest:pitest-maven:mutationCoverage -DskipTests=false
 
       - name: README mutation score matches the build
-        run: python scripts/check_badges.py --only mutation
+        run: python3 scripts/check_badges.py --only mutation
 
       - name: Upload PIT report
         if: always()
