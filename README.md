@@ -4,10 +4,10 @@
 ![java](https://img.shields.io/badge/Java-21-007396)
 ![spring boot](https://img.shields.io/badge/Spring%20Boot-3.3-6DB33F)
 ![postgres](https://img.shields.io/badge/PostgreSQL-16-336791)
-![domain line coverage](https://img.shields.io/badge/domain%20line%20coverage-94.6%25-brightgreen)
-![mutation score](https://img.shields.io/badge/domain%20mutation%20score-86%25-brightgreen)
-![app line coverage](https://img.shields.io/badge/app%20line%20coverage-91.8%25-brightgreen)
-![tests](https://img.shields.io/badge/tests-231-brightgreen)
+![domain line coverage](https://img.shields.io/badge/domain%20line%20coverage-95.2%25-brightgreen)
+![mutation score](https://img.shields.io/badge/domain%20mutation%20score-87%25-brightgreen)
+![app line coverage](https://img.shields.io/badge/app%20line%20coverage-91.5%25-brightgreen)
+![tests](https://img.shields.io/badge/tests-251-brightgreen)
 
 Sovereign decides, each dealing period, **how much of a semi-liquid private credit fund each
 investor can redeem**, how the fund raises the cash, and whether it can survive the next period
@@ -58,6 +58,37 @@ Every figure above is asserted in [`T01WorkedExampleTest`](sovereign-domain/src/
 and re-asserted over HTTP by [`scripts/smoke-test.sh`](scripts/smoke-test.sh), which CI runs
 against the built image.
 
+### And the policy that fixes point 3
+
+`antiDilutionLevy` recharges that cost to the investors who caused it. Set it to 100% and the same
+period becomes:
+
+| Investor | Payout | Levy | Paid |
+| --- | --- | --- | --- |
+| A | $249,996.87 | $3,865.93 | $246,130.94 |
+| B | $187,497.65 | $2,899.45 | $184,598.20 |
+| C | $62,505.46 | $966.58 | $61,538.88 |
+| **Total** | **$499,999.98** | **$7,731.96** | **$492,268.02** |
+
+The charges sum to exactly the $7,731.96 realised — pro rata to each payout, floored, leftover
+cents by largest remainder with an investor-id tie-break, the same rule as the allocation itself.
+The remaining investors now bear nothing, and NAV per unit is unaffected.
+
+Two details are the interesting part:
+
+- **The levy is charged after funding, never before.** Levying first would cut the cash the
+  waterfall has to raise, which would cut the haircut, which would cut the levy — a fixed point.
+  [ADR 0005](docs/adr/0005-capacity-before-allocation.md) commits this engine to a single pass, so
+  the fund raises the gross payout and the levy is withheld from the payment, staying in the sleeve
+  as cash. The gross payout remains the value of the units cancelled, which is why every
+  conservation identity above is untouched.
+- **It compounds.** Over the six quarters of `adverse`, the levied fund keeps that cash, enters
+  each later period better funded, sells fewer loans, and so pays *less* haircut in total:
+  **$350,810.17 against $366,015.18**. The simulator shows this because it drives the real engine
+  period after period — it is not an effect you would get from reasoning about one quarter.
+
+Off by default, because which way a real fund should go is a board decision and not the engine's.
+
 ---
 
 ## Run it
@@ -69,6 +100,7 @@ docker compose up --build        # Postgres + Flyway migrations + the service on
 
 Then:
 
+- `http://localhost:8080/console` — the read-only console
 - `http://localhost:8080/docs` — Swagger UI
 - `http://localhost:8080/openapi` — the generated OpenAPI document
 - `http://localhost:8080/actuator/health` — health and readiness probes
@@ -78,7 +110,7 @@ Then:
 Needs JDK 21 and Maven.
 
 ```bash
-mvn -pl sovereign-domain test     # 165 tests, no database, no Spring, ~6 seconds
+mvn -pl sovereign-domain test     # 180 tests, no database, no Spring, ~6 seconds
 mvn verify                        # everything, including coverage and architecture gates
 ```
 
@@ -96,6 +128,27 @@ Mutation testing, and regenerating the simulator's golden files after reviewing 
 mvn -pl sovereign-domain test-compile org.pitest:pitest-maven:mutationCoverage
 mvn -pl sovereign-sim test -Dsovereign.golden.write=true
 ```
+
+### The console
+
+The image serves a read-only React console at `/console`. To work on it, run it against a local
+service instead:
+
+```bash
+cd sovereign-console && npm install && npm run dev    # :5173, API proxied to :8080
+```
+
+It shows the period result, the per-investor statements, the reconciliation and the simulator's
+trajectory — and nothing else, because there is no control in it that opens a period, strikes a
+NAV or moves money. The one write it makes is running a simulation, which happens in memory and
+never reaches the event store.
+
+Two details carried over from the engine's own rules. The browser does **no money arithmetic**:
+the API sends `{ "cents": 24999687, "formatted": "249996.87" }` and the console renders the string,
+so no float ever touches a figure a client might read. And the coverage ratio gets its **own
+chart** rather than a second y-axis beside demand and capacity — a dual axis would have invited a
+reader to see a crossing that only the scales created. More in
+[`sovereign-console/README.md`](sovereign-console/README.md).
 
 ---
 
@@ -155,10 +208,11 @@ fixed-point. Addition uses `Math.addExact`; products and quotients go through `B
 intermediates and return to `long` only after a *named, directional* rounding call. An ArchUnit
 rule fails the build if a `double` field appears anywhere in the domain.
 
-**Nine invariants, as property tests.** jqwik generates 1,000 random request books per invariant
+**Eleven invariants, as property tests.** jqwik generates 1,000 random request books per invariant
 and shrinks any failure to the smallest book that still breaks it — conservation of units and
 cash, capacity never exceeded, fairness within one micro-unit per request, the buffer never
-drawn on, allocation invariant to request order, identical digests across runs.
+drawn on, allocation invariant to request order, identical digests across runs, and the
+anti-dilution levy never recovering more than the cost it exists to recover.
 
 > On fairness: the PRD states the bound as one micro-unit over the *smaller* request. The provable
 > bound is one micro-unit *per* request, so `|f_i − f_j| < 1/r_i + 1/r_j` — each request can lose
@@ -172,7 +226,7 @@ Every period's canonical JSON is hashed, every simulator scenario has a committe
 and CI fails if one changes — so a behavioural change has to be accepted deliberately, in the same
 commit, where a reviewer sees it in numbers.
 
-**86% mutation score on the domain.** Line coverage proves the tests ran the code. A mutation score
+**87% mutation score on the domain.** Line coverage proves the tests ran the code. A mutation score
 proves they would have noticed if the code were wrong.
 
 **Replay, and counterfactual replay.** Any closed period can be re-run from its recorded inputs and
@@ -230,7 +284,7 @@ and cash balance has no business declaring a period final. Tolerance is zero.
 | Check | Rule |
 | --- | --- |
 | Unit conservation, fund and per investor | opening + issued − redeemed = closing |
-| Cash conservation | opening cash + subscriptions + proceeds − payouts = closing cash |
+| Cash conservation | opening cash + subscriptions + proceeds − payouts **net of levy** = closing cash |
 | Payout conservation | Σ payouts + residual + dust = exact value of allocated units |
 | Capacity | Σ allocated value ≤ capacity |
 | Buffer | cash closes at or above the buffer |
@@ -450,21 +504,31 @@ sovereign-domain/   money · policy · allocation · capacity · funding · gate
 sovereign-sim/      scenario loader + multi-period runner, scenarios/{baseline,adverse,severe}.yaml
 sovereign-app/      api · command · query · eventstore · projection · recon · rail · ta
                     db/migration/V1__events.sql V2__projections.sql V3__idempotency.sql
+                                 V4__anti_dilution_levy.sql
+sovereign-console/  read-only React console (Vite + TypeScript), served at /console
 golden/             committed scenario outputs, digests and CSV
 docs/adr/           0001–0010
 docs/PRD.md         the full product requirements document
 scripts/            smoke-test.sh — the T01 walkthrough, run by CI against the built image
+                    check_badges.py — fails the build if this README's numbers have drifted
 .github/workflows/  ci.yml
 ```
 
 ## CI/CD
 
-1. **domain** — compile, 165 domain tests and property checks, golden scenario digests, ArchUnit
-2. **integration** — the full suite against a Postgres service container; JaCoCo gates at 90%
-   (domain, actual 94.6%) and 75% (app, actual 91.8%)
-3. **mutation** — PIT on the domain, threshold 75%
-4. **image** — multi-stage build, then the T01 smoke test against a throwaway Postgres
-5. on `main` — pushed to GHCR tagged with the commit SHA
+1. **domain** — compile, 180 domain tests and property checks, golden scenario digests, ArchUnit
+2. **console** — `tsc --noEmit` under `strict`, then the production bundle
+3. **integration** — the full suite against a Postgres service container; JaCoCo gates at 90%
+   (domain, actual 95.2%) and 75% (app, actual 91.5%)
+4. **mutation** — PIT on the domain, threshold 75%
+5. **image** — multi-stage build (console, then service), then the T01 smoke test against a
+   throwaway Postgres
+6. on `main` — pushed to GHCR tagged with the commit SHA
+
+Every number in the badges above and in points 1 and 3 is recomputed from the JaCoCo CSV, the PIT
+XML and the surefire XML on each run, and the build **fails if this README has drifted from
+them** — [`scripts/check_badges.py`](scripts/check_badges.py). Static badges rot; a checked static
+badge does not. After a deliberate change, `python scripts/check_badges.py --fix` rewrites them.
 
 ---
 

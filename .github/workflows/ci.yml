@@ -48,6 +48,30 @@ jobs:
       - name: Architecture rules
         run: mvn -B -ntp -pl sovereign-app -am test -Dtest=ArchitectureRules -DfailIfNoSpecifiedTests=false
 
+  # The console is a static bundle with no runtime of its own, so there is nothing to test against
+  # a server: what can break is the type contract with the API, and `npm run build` typechecks
+  # under `strict` before it bundles. It runs beside the domain job rather than after it, because
+  # nothing it does depends on the Java build.
+  console:
+    name: console typecheck and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sovereign-console/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+        working-directory: sovereign-console
+
+      - name: Typecheck and build
+        run: npm run build
+        working-directory: sovereign-console
+
   integration:
     name: integration tests against Postgres
     runs-on: ubuntu-latest
@@ -84,6 +108,12 @@ jobs:
           SOVEREIGN_TEST_DB_PASSWORD: sovereign
         run: mvn -B -ntp verify
 
+      # The README states coverage and a test count as badges. A number nobody checks is worth
+      # nothing, so the build checks them: this fails if the README has drifted from the reports
+      # this run just produced. Regenerate with `python scripts/check_badges.py --fix`.
+      - name: README claims match the build
+        run: python scripts/check_badges.py --only coverage && python scripts/check_badges.py --only "test count"
+
       - name: Upload JaCoCo reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -119,6 +149,9 @@ jobs:
       - name: PIT
         run: mvn -B -ntp -pl sovereign-domain -am test-compile org.pitest:pitest-maven:mutationCoverage -DskipTests=false
 
+      - name: README mutation score matches the build
+        run: python scripts/check_badges.py --only mutation
+
       - name: Upload PIT report
         if: always()
         uses: actions/upload-artifact@v4
@@ -130,7 +163,7 @@ jobs:
   image:
     name: build and smoke-test the image
     runs-on: ubuntu-latest
-    needs: [integration, mutation]
+    needs: [integration, mutation, console]
     permissions:
       contents: read
       packages: write

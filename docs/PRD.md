@@ -40,7 +40,7 @@ Sovereign succeeds if every number it produces can be re-derived by hand, re-pro
 | Dilution report | Shows the haircut cost of funding redemptions and that remaining investors bore it | Surfaces the real fairness problem of semi-liquid funds; strong interview talking point | P1 |
 | Mutation testing | PIT runs in CI with a threshold on the domain module | Proves the tests actually catch bugs, not just execute lines | P1 |
 | Anti-dilution levy | Optional policy charging redeemers their share of the liquidity cost | Natural extension of the dilution report | P2 |
-| Read-only React console | Period result, statements and simulator trajectory | Covers the ReactJs bullet; strictly after the engine is done | P2 |
+| Read-only React console | Period result, statements, reconciliation and simulator trajectory | Covers the ReactJs bullet; strictly after the engine is done | P2 |
 
 **Non-goals.** Multi-currency, multiple share classes, management or performance fees, tax, KYC or AML, authentication, real bank or TA integrations (both are simulated), stochastic or Monte Carlo simulation, Kafka, microservices. Each exclusion is deliberate and listed with its reason in §11.
 
@@ -121,6 +121,7 @@ No `double`, `float` or raw `long` appears in the domain API: every quantity is 
 | `coverageWarn` | 1.00 | Warn below this liquidity coverage ratio |
 | `coverageGate` | 0.50 | Gate next period below this ratio |
 | `maxPaymentRetries` | 3 | Before a payment moves to HELD |
+| `antiDilutionLevy` | 0% | Share of the realised haircut cost recharged to redeemers. Zero means the cost falls on the investors who stayed, as §7's dilution report shows |
 
 Publishing a change creates a new version; old versions are never edited.
 
@@ -302,6 +303,12 @@ The text is produced by a deterministic template from the period result, never b
 
 Per period: total haircut cost of funding, the NAV per unit impact on remaining investors, and cost as a percentage of redemptions paid. In the worked example: $7,731.96 of cost, about 1.55% of the amount redeemed, borne entirely by investors who stayed.
 
+**Anti-dilution levy (differentiator, P2)**
+
+The levy is the policy answer to the report above: `antiDilutionLevy` recharges that cost to the investors who caused it, pro rata to what each was paid, floored with the leftover cents distributed by largest remainder like every other split in §4. It is charged *after* funding, never before — levying first would shrink the cash the waterfall must raise, which would shrink the haircut, which would shrink the levy, and ADR 0005 commits the engine to a single pass with no fixed point. The gross payout stays the value of the units cancelled, so the conservation identities are unchanged; the levy is withheld from the payment instruction and stays in the fund as cash.
+
+On T01 at 100%: A is charged $3,865.93, B $2,899.45, C $966.58, summing to exactly the $7,731.96 realised, and the remaining investors bear nothing. Across a multi-period run the effect compounds — the retained levy leaves more cash in the sleeve, so later periods sell fewer loans and the fund's *cumulative* cost of funding falls, which the simulator shows directly ($350,810.17 levied against $366,015.18 unlevied over `adverse`).
+
 **Reconciliation checks (run automatically at period close; a failure blocks `CLOSED`)**
 
 | Check | Rule | Tolerance |
@@ -335,19 +342,22 @@ The simulator drives the real engine through six or more consecutive dealing per
 
 **Scenario file (per period unless stated)**
 
+Every field is an integer, for the reason §4 gives: a scale that lives in a field name cannot drift between call sites the way a `%` in a comment can. Shares of NAV are basis points, proportions are parts per thousand, and each name carries its own unit. Per-period fields are lists; a list shorter than `periods` repeats its last value, so a condition held steady for six periods is stated once.
+
 | Field | Meaning |
 | --- | --- |
 | `periods` | Number of dealing periods (default 6) |
-| `investorRoster` | Path to a fixed roster file (200 investors, holdings stated) |
-| `redemptionDemandPctNav` | Gross redemption demand as % of NAV |
-| `demandConcentration` | Share of demand coming from the 10 largest holders; demand is split across holders by a fixed rule |
-| `subscriptionInflowPctNav` | New money as % of NAV |
-| `illiquidMarkChangePct` | Change in value of the loan book (credit losses or recovery) |
-| `couponYieldAnnualPct` | Interest the loan book pays into sleeve cash, pro-rated per period |
-| `principalRepaymentPct` | Share of the loan book that repays into sleeve cash |
-| `haircutMultiplier` | Scales the policy haircuts (stress widens them) |
+| `fund.investorCount` | Size of the roster (200). Holdings follow a fixed declining profile generated from this count rather than a separate file, so the roster is identical on every run without a second artefact to keep in step |
+| `redemptionDemandPctNavBasisPoints` | Gross redemption demand as basis points of NAV |
+| `demandConcentrationPermille` | Share of demand coming from the 10 largest holders; demand is split across holders by a fixed rule |
+| `subscriptionInflowPctNavBasisPoints` | New money as basis points of NAV |
+| `illiquidMarkChangeBasisPoints` | Change in value of the loan book (credit losses or recovery) |
+| `couponYieldAnnualBasisPoints` | Interest the loan book pays into sleeve cash, pro-rated per period |
+| `principalRepaymentBasisPoints` | Share of the loan book that repays into sleeve cash |
+| `haircutMultiplierPermille` | Scales the policy haircuts (stress widens them); 1,000 leaves them as the policy states them |
 | `settlementDelayDays` | Business days funding trades take to settle |
-| `overRequestFactor` | P2: multiplies demand to model investors over-requesting under pro-rata |
+| `overRequestFactorPermille` | Multiplies demand to model investors over-requesting under pro-rata |
+| `antiDilutionLevyPermille` | Share of the realised haircut cost recharged to redeemers (§2). Zero in every bundled scenario; set it to compare a levied fund against an unlevied one under the same stress |
 
 **Bundled scenarios**
 
@@ -384,6 +394,7 @@ These tests are written first and fail first; the implementation exists to turn 
 | I8 | Same inputs + same policy → same result digest, run twice |
 | I9 | Shuffling the order of requests within a tier leaves every allocation unchanged |
 | I10 | Under any sequence of replays, retries and restarts, each payment instruction settles at most once |
+| I11 | With the anti-dilution levy at any rate: the levy never exceeds the realised haircut cost, no charge exceeds the payment it is withheld from, the charges sum exactly to the levy, what the levy did not recover is what the remaining investors bear, and no allocation changes |
 
 **Adversarial scenarios**
 
@@ -420,7 +431,33 @@ The three bundled simulator scenarios have committed golden JSON outputs and dig
 
 Sovereign is one Spring Boot service over one Postgres database, with all business logic in a framework-free domain module that Spring merely hosts.
 
-&#91;embedded content: Sluice architecture · 3 modules, 1 database\]
+```
+                      ┌──────────────────────────────────────────┐
+   HTTP ──────────────▶ sovereign-app  (Spring Boot 3, JdbcClient)│
+   Idempotency-Key    │                                          │
+                      │  api ──▶ command ──┐      query ──┐      │
+                      │                    │              │      │
+                      │            eventstore + projection │      │
+                      │          recon · rail · ta · Flyway │      │
+                      └───────┬────────────────────┬───────┴──────┘
+                              │ depends on         │ depends on
+                      ┌───────▼─────────┐  ┌───────▼──────────────┐
+                      │ sovereign-sim   │──▶ sovereign-domain     │
+                      │ scenarios, YAML │  │ money · policy       │
+                      │ multi-period run│  │ allocation · funding │
+                      └─────────────────┘  │ gate · state · digest│
+                                           │      (JDK only)      │
+                                           └──────────────────────┘
+                              ▲                      ▲
+                              └── both call the same engine ──┘
+
+                      ┌──────────────────────────────────────────┐
+                      │ PostgreSQL 16                            │
+                      │  events (append-only: trigger + grants)  │
+                      │  projections: holdings, period_results,  │
+                      │               payments, reconciliations  │
+                      └──────────────────────────────────────────┘
+```
 
 Command handlers append events and update projections in one transaction; query services only read. Both the live API and the simulator call the same domain code.
 
@@ -495,8 +532,10 @@ Sovereign--Redemption-Gating-Engine/
   sovereign-sim/      src/main/java/.../sim   scenarios/{baseline,adverse,severe}.yaml
   sovereign-app/      src/main/java/.../app/{api,command,query,eventstore,projection,recon,rail,ta}
                    src/main/resources/db/migration/V1__events.sql ...
-  golden/          {baseline,adverse,severe}.json  digests.txt
+  sovereign-console/  src/{api.ts,format.ts,App.tsx,components/}   (P2, served at /console)
+  golden/          {baseline,adverse,severe}.{json,csv,digest}
   docs/adr/        0001-event-sourced-core.md ...
+  scripts/         smoke-test.sh  check_badges.py
   .github/workflows/ci.yml
   docker-compose.yml  Dockerfile  README.md
 ```
