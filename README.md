@@ -163,18 +163,9 @@ reader to see a crossing that only the scales created. More in
 Capacity is computed **before** allocation, so the engine runs in a single deterministic pass. It
 never allocates and then discovers it cannot fund what it allocated.
 
-```mermaid
-flowchart LR
-    I["1 · Intake"] --> C["2 · Cutoff"] --> N["3 · NAV strike"] --> CAP["4 · Capacity"]
-    CAP -->|the smaller of cap and fundable| A["5 · Allocation"]
-    A -->|pro-rata, largest remainder| M["6 · Minimum holding"]
-    M --> P["7 · Payouts"]
-    P -->|floored, residual to the fund| F["8 · Funding"]
-    F -->|never touching the buffer| G["9 · Gate"]
-```
-
 Capacity is fixed at step 4, before a single unit is allocated. Everything after it is a
-consequence of a number already decided, which is why there is no loop anywhere in that line.
+consequence of a number already decided, which is why there is no loop anywhere in the sequence
+below.
 
 1. **Intake.** Validation in order: investor exists; units ≤ holding minus units already reserved
    by other pending requests; a partial redemption leaving less than the $25,000 minimum is
@@ -594,29 +585,8 @@ scripts/            smoke-test.sh — the T01 walkthrough, run by CI against the
 The cheapest and most informative checks fail first: nothing waits on a Postgres to find out the
 arithmetic is wrong.
 
-```mermaid
-flowchart LR
-    subgraph fast ["seconds, no database"]
-        D["domain"]
-        C["console"]
-    end
-
-    I["integration"]
-    M["mutation"]
-    IMG["image"]
-    GHCR["push to GHCR"]
-    DEP["deploy to Cloud Run"]
-    RB["roll traffic back"]
-
-    D --> I
-    D --> M
-    I --> IMG
-    M --> IMG
-    C --> IMG
-    IMG -->|main only| GHCR
-    GHCR --> DEP
-    DEP -->|smoke test fails| RB
-```
+`domain` and `console` run in parallel with nothing to wait on; `integration` and `mutation` both
+gate on `domain`; `image` gates on all three before it; and only `main` pushes and deploys.
 
 1. **domain** — compile, 180 domain tests and property checks, golden scenario digests, ArchUnit
 2. **console** — `tsc --noEmit` under `strict`, then the production bundle
