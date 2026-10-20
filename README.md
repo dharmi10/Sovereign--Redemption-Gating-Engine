@@ -163,15 +163,18 @@ reader to see a crossing that only the scales created. More in
 Capacity is computed **before** allocation, so the engine runs in a single deterministic pass. It
 never allocates and then discovers it cannot fund what it allocated.
 
+```mermaid
+flowchart LR
+    I["1 · Intake"] --> C["2 · Cutoff"] --> N["3 · NAV strike"] --> CAP["4 · Capacity"]
+    CAP -->|the smaller of cap and fundable| A["5 · Allocation"]
+    A -->|pro-rata, largest remainder| M["6 · Minimum holding"]
+    M --> P["7 · Payouts"]
+    P -->|floored, residual to the fund| F["8 · Funding"]
+    F -->|never touching the buffer| G["9 · Gate"]
 ```
-intake ──▶ cutoff ──▶ NAV strike ──▶ capacity ──▶ allocation ──▶ payouts ──▶ funding ──▶ gate
-   │                                    │             │                        │
-   │                      min(cap, fundable)   pro-rata with           waterfall raises
-   │                                           largest remainder       exactly the payouts,
-   └─ units reserved against                                           never touching the
-      the holding, so two pending                                      cash buffer
-      requests cannot both fill
-```
+
+Capacity is fixed at step 4, before a single unit is allocated. Everything after it is a
+consequence of a number already decided, which is why there is no loop anywhere in that line.
 
 1. **Intake.** Validation in order: investor exists; units ≤ holding minus units already reserved
    by other pending requests; a partial redemption leaving less than the $25,000 minimum is
@@ -251,6 +254,31 @@ Those numbers come from running the engine, never from an estimate. `POST /perio
 
 This is the claim the architecture exists to support, so it is worth stating precisely.
 
+A redemption request moves through one state machine, and the money only leaves at the very end of
+it. `SETTLED` is terminal: the transition table accepts nothing out of it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> REQUESTED
+    REQUESTED --> ACCEPTED : units reserved
+    REQUESTED --> REJECTED : INSUFFICIENT_UNITS, MIN_HOLDING, UNKNOWN_INVESTOR, AFTER_CUTOFF
+    ACCEPTED --> ALLOCATED : AllocationComputed
+    ACCEPTED --> UNFILLED : zero units, cancelled or carried forward
+    ALLOCATED --> FUNDED : every funding trade settled
+    FUNDED --> PAYMENT_INSTRUCTED : deterministic instruction id
+    PAYMENT_INSTRUCTED --> SETTLED : rail confirms
+    PAYMENT_INSTRUCTED --> FAILED : rail rejects
+    FAILED --> PAYMENT_INSTRUCTED : retry, same id
+    FAILED --> HELD : after maxPaymentRetries
+    REJECTED --> [*]
+    UNFILLED --> [*]
+    SETTLED --> [*]
+    HELD --> [*]
+```
+
+Units are cancelled from the register at `ALLOCATED` and the investor becomes a creditor from that
+moment; a payment that later fails leaves the liability standing rather than flowing back into NAV.
+
 `run` holds no progress in memory. On every invocation it reads the period's state from the
 projection and executes the one step that state calls for. Each step commits atomically. Every id a
 step generates is a deterministic hash — `paymentInstructionId = sha256(periodId | requestId | "PAY")` —
@@ -269,6 +297,32 @@ So:
 - Re-run a closed period with unchanged inputs → a no-op returning the stored result. With changed
   inputs → refused `PERIOD_CLOSED_INPUTS_CHANGED`, because silently re-deciding a closed period is
   how a fund pays an investor twice.
+
+The first of those is the one worth drawing, because it is the case that actually pays an investor
+twice in a system that gets it wrong:
+
+```mermaid
+sequenceDiagram
+    participant R as run
+    participant S as event store
+    participant P as payment rail
+
+    R->>S: append PaymentInstructed, id = sha256(periodId, requestId, "PAY")
+    R->>P: submit(id, investor, amount)
+    P-->>R: ACCEPTED
+    Note over R: crash, before the ack is recorded
+
+    Note over R: restarted, reads state from the projection
+    R->>S: append PaymentInstructed, same id
+    S-->>R: idempotency key collides, nothing appended
+    R->>P: submit(id, investor, amount)
+    P-->>R: DUPLICATE, already seen that id
+    Note over R,P: one instruction, one payment
+```
+
+Nothing in that picture depends on the crash happening at a convenient moment. The id is a hash of
+inputs that do not change across a restart, so the retry is not *similar* to the original — it is
+byte-identical, and both the store and the rail recognise it as such.
 
 A `FaultInjector`, active only in the test profile, throws after a named step so this is *proved*
 rather than asserted — see
@@ -350,19 +404,34 @@ to over-request corrupts the one signal the manager needs, which is honest deman
 
 ## Architecture
 
-```
-┌──────────────────────────────────────────────┐
-│ sovereign-app        Spring Boot, Postgres   │  REST · event store · projections
-│  api · command · query · eventstore          │  reconciliation · rail & TA simulators
-│  projection · recon · rail · ta              │
-└───────────────┬──────────────────────────────┘
-                │ depends on
-┌───────────────▼────────────┐  ┌──────────────────────────┐
-│ sovereign-sim              │  │ sovereign-domain         │
-│ scenario loader + runner   │─▶│ JDK only. No Spring,     │
-│ (in memory, writes nothing)│  │ no JDBC, no Jackson.     │
-└────────────────────────────┘  │ All the arithmetic.      │
-                                └──────────────────────────┘
+```mermaid
+flowchart TB
+    CONSOLE["sovereign-console · read-only React, served at /console"]
+
+    subgraph APP ["sovereign-app · Spring Boot 3.3"]
+        API["api"]
+        CMD["command"]
+        QRY["query"]
+        STORE["eventstore · projection"]
+        EXT["recon · rail · ta"]
+    end
+
+    SIM["sovereign-sim · in memory, writes nothing"]
+    DOMAIN["sovereign-domain · JDK only, all the arithmetic"]
+    DB[("PostgreSQL 16 · append-only events, disposable projections")]
+
+    CONSOLE -->|HTTP| API
+    API --> CMD
+    API --> QRY
+    API --> SIM
+    CMD --> STORE
+    CMD --> EXT
+    QRY --> STORE
+    CMD --> DOMAIN
+    QRY --> DOMAIN
+    SIM --> DOMAIN
+    STORE --> DB
+    EXT --> DB
 ```
 
 | Module | Contains | May depend on |
@@ -372,8 +441,8 @@ to over-request corrupts the one signal the manager needs, which is honest deman
 | `sovereign-app` | REST, command handlers, event store, projections, reconciliation, simulators, Flyway | `sovereign-domain`, `sovereign-sim`, Spring Boot |
 
 The dependency arrows point inward. Spring *hosts* the domain; it does not appear in it. That is
-what lets the entire engine — 165 tests including 9,000 generated property cases — run in about six
-seconds with no container anywhere.
+what lets the entire engine — 180 tests including 10,000 generated property cases — run in about
+twenty seconds with no container anywhere.
 
 **Eight ArchUnit rules** keep it true, because a comment saying so would rot within a sprint:
 
@@ -521,6 +590,33 @@ scripts/            smoke-test.sh — the T01 walkthrough, run by CI against the
 ```
 
 ## CI/CD
+
+The cheapest and most informative checks fail first: nothing waits on a Postgres to find out the
+arithmetic is wrong.
+
+```mermaid
+flowchart LR
+    subgraph fast ["seconds, no database"]
+        D["domain"]
+        C["console"]
+    end
+
+    I["integration"]
+    M["mutation"]
+    IMG["image"]
+    GHCR["push to GHCR"]
+    DEP["deploy to Cloud Run"]
+    RB["roll traffic back"]
+
+    D --> I
+    D --> M
+    I --> IMG
+    M --> IMG
+    C --> IMG
+    IMG -->|main only| GHCR
+    GHCR --> DEP
+    DEP -->|smoke test fails| RB
+```
 
 1. **domain** — compile, 180 domain tests and property checks, golden scenario digests, ArchUnit
 2. **console** — `tsc --noEmit` under `strict`, then the production bundle
