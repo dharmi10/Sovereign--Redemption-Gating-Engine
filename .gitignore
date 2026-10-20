@@ -18,6 +18,11 @@ surefire-reports/
 jacoco.exec
 pit-reports/
 
+# The console's bundle, which the Docker build copies into the service's static resources. It is
+# a build artefact of sovereign-console and never belongs in the Java source tree.
+sovereign-app/src/main/resources/static/
+node_modules/
+
 # OS
 Thumbs.db
 .DS_Store
