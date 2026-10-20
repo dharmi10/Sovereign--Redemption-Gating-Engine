@@ -12,10 +12,15 @@ services:
       POSTGRES_PASSWORD: sovereign
     ports:
       # Published so the integration suite can run against it:
-      #   SOVEREIGN_TEST_DB_URL=jdbc:postgresql://localhost:55432/sovereign mvn verify
+      #   SOVEREIGN_TEST_DB_URL=jdbc:postgresql://localhost:55432/sovereign_test mvn verify
+      #
+      # Note the database name. The suite truncates every table before each test, so it gets its
+      # own database rather than the one the service is running on — see scripts/init-test-db.sql.
       - "55432:5432"
     volumes:
       - sovereign-db:/var/lib/postgresql/data
+      # Runs once, on first creation of the volume above.
+      - ./scripts/init-test-db.sql:/docker-entrypoint-initdb.d/10-init-test-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sovereign -d sovereign"]
       interval: 5s
@@ -36,7 +41,10 @@ services:
       SOVEREIGN_DB_PASSWORD: sovereign
       SOVEREIGN_TRADE_SETTLEMENT_DAYS: "0"
     ports:
-      - "8080:8080"
+      # 8080 is a popular port — WSL's relay, another dev server, a stray container. Overridable so
+      # that a busy port is a one-variable problem rather than an edit to a tracked file:
+      #   SOVEREIGN_PORT=8095 docker compose up
+      - "${SOVEREIGN_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O-", "http://localhost:8080/actuator/health/readiness"]
       interval: 10s
