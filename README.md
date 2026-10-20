@@ -524,6 +524,21 @@ scripts/            smoke-test.sh — the T01 walkthrough, run by CI against the
 5. **image** — multi-stage build (console, then service), then the T01 smoke test against a
    throwaway Postgres
 6. on `main` — pushed to GHCR tagged with the commit SHA
+7. **deploy** — that image to Cloud Run; Flyway migrates on startup, the T01 smoke test runs
+   against the deployed revision, and a failure returns all traffic to the revision that was
+   serving before
+
+The deploy job authenticates with Workload Identity Federation, so there is no long-lived
+service-account key in this repository, and it is gated on the `CLOUD_RUN_SERVICE` repository
+variable — a clone with no Google Cloud project behind it gets a fully green pipeline rather than
+a permanently red job. It needs `CLOUD_RUN_SERVICE`, `CLOUD_RUN_REGION`, `GCP_PROJECT_ID`,
+`GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` as variables, and the three
+`SOVEREIGN_DB_*` values as secrets.
+
+The post-deploy check is the *same* `smoke-test.sh` — not a `/actuator/health` ping. An image that
+starts is not the same as an image that works, and the script is re-runnable by construction:
+every write carries a fixed `Idempotency-Key`, and `run` on a closed period with unchanged inputs
+is a no-op (T11), so deploying twice neither corrupts the demo fund nor raises a false failure.
 
 Every number in the badges above and in points 1 and 3 is recomputed from the JaCoCo CSV, the PIT
 XML and the surefire XML on each run, and the build **fails if this README has drifted from
