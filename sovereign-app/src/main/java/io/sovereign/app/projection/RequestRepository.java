@@ -61,11 +61,12 @@ public class RequestRepository {
     public void saveAllocation(Allocation allocation, RequestStatus status) {
         jdbc.sql("""
                         update redemption_requests set
-                            allocated_units = ?, payout_cents = ?, remainder_units = ?,
-                            disposition = ?, status = ?
+                            allocated_units = ?, payout_cents = ?, levy_cents = ?,
+                            remainder_units = ?, disposition = ?, status = ?
                         where request_id = ?
                         """)
                 .params(allocation.allocatedUnits().microUnits(), allocation.payout().cents(),
+                        allocation.levy().cents(),
                         allocation.remainderUnits().microUnits(), allocation.disposition().name(),
                         status.name(), allocation.requestId())
                 .update();
@@ -207,8 +208,17 @@ public class RequestRepository {
             Optional<RejectReason> rejectReason,
             Optional<Units> allocatedUnits,
             Optional<Money> payout,
+            Money levy,
             Optional<Units> remainderUnits,
             Optional<RemainderDisposition> disposition) {
+
+        /**
+         * What the rail is instructed for: the payout less the anti-dilution levy withheld from
+         * it. The gross payout stays on the row, because that is the value of the units cancelled.
+         */
+        public Money netPayout() {
+            return payout.orElse(Money.ZERO).minus(levy);
+        }
 
         public RedemptionRequest toRequest() {
             return new RedemptionRequest(requestId, clientRequestId, investorId, requestedUnits,
@@ -243,6 +253,7 @@ public class RequestRepository {
                 Optional.ofNullable(rs.getString("reject_reason")).map(RejectReason::valueOf),
                 optionalUnits(rs, "allocated_units"),
                 optionalMoney(rs, "payout_cents"),
+                Money.ofCents(rs.getLong("levy_cents")),
                 optionalUnits(rs, "remainder_units"),
                 Optional.ofNullable(rs.getString("disposition")).map(RemainderDisposition::valueOf));
     }

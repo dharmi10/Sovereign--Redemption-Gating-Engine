@@ -92,6 +92,7 @@ public final class PeriodDigests {
                 .put("allocatedUnitsMicro", result.allocation().allocatedUnits().microUnits())
                 .put("fillFractionRaw", result.allocation().fillFraction().raw())
                 .put("totalPayoutCents", result.allocation().totalPayout().cents())
+                .put("levyChargedCents", result.allocation().levyCharged().cents())
                 .put("roundingResidualCents", result.allocation().roundingResidual().cents())
                 .put("subCentDust", result.allocation().subCentDust())
                 .put("cashDrawnCents", result.funding().cashDrawn().cents())
@@ -99,6 +100,7 @@ public final class PeriodDigests {
                 .put("haircutCostCents", result.funding().haircutCost().cents())
                 .put("excessProceedsCents", result.funding().excessProceeds().cents())
                 .put("dilutionShareRaw", result.dilution().costAsShareOfPaid().raw())
+                .put("dilutionBorneCents", result.dilution().costBorneByRemainingInvestors().cents())
                 .put("dilutionNavImpactMicro", result.dilution().navPerUnitImpact())
                 .put("closingUnitsOutstandingMicro", result.closingFund().unitsOutstanding().microUnits())
                 .put("closingIlliquidBookCents", result.closingFund().illiquidBookValue().cents())
@@ -112,6 +114,7 @@ public final class PeriodDigests {
                     .put("requestedUnitsMicro", allocation.requestedUnits().microUnits())
                     .put("allocatedUnitsMicro", allocation.allocatedUnits().microUnits())
                     .put("payoutCents", allocation.payout().cents())
+                    .put("levyCents", allocation.levy().cents())
                     .put("remainderUnitsMicro", allocation.remainderUnits().microUnits())
                     .put("disposition", allocation.disposition())
                     .put("tier", allocation.tier())
@@ -180,6 +183,7 @@ public final class PeriodDigests {
                 .put("coverageWarnRaw", policy.coverageWarn().raw())
                 .put("coverageGateRaw", policy.coverageGate().raw())
                 .put("maxPaymentRetries", policy.maxPaymentRetries())
+                .put("antiDilutionLevyRaw", policy.antiDilutionLevy().raw())
                 .putStringArray("waterfall", policy.waterfall().stream().map(AssetClass::name).toList());
         for (AssetClass assetClass : AssetClass.values()) {
             obj.put("haircut" + assetClass.name() + "Raw", policy.haircutFor(assetClass).raw());

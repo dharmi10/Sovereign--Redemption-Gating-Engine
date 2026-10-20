@@ -25,6 +25,7 @@ public final class Statements {
         Units requested = lines.stream().map(Allocation::requestedUnits).reduce(Units.ZERO, Units::plus);
         Units allocated = lines.stream().map(Allocation::allocatedUnits).reduce(Units.ZERO, Units::plus);
         Money payout = lines.stream().map(Allocation::payout).reduce(Money.ZERO, Money::plus);
+        Money levy = lines.stream().map(Allocation::levy).reduce(Money.ZERO, Money::plus);
         Units remainder = lines.stream().map(Allocation::remainderUnits).reduce(Units.ZERO, Units::plus);
 
         RemainderDisposition disposition = lines.stream()
@@ -49,6 +50,8 @@ public final class Statements {
                 requested,
                 allocated,
                 payout,
+                levy,
+                payout.minus(levy),
                 remainder,
                 disposition,
                 result.allocation().demandUnits(),

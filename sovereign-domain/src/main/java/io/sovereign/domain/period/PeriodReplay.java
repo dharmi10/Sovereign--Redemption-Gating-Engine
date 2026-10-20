@@ -83,6 +83,9 @@ public final class PeriodReplay {
                     baseLine.payout(),
                     otherLine.payout(),
                     otherLine.payout().cents() - baseLine.payout().cents(),
+                    baseLine.levy(),
+                    otherLine.levy(),
+                    otherLine.levy().cents() - baseLine.levy().cents(),
                     baseLine.disposition(),
                     otherLine.disposition()));
         }
@@ -98,6 +101,9 @@ public final class PeriodReplay {
                 base.funding().haircutCost(),
                 other.funding().haircutCost(),
                 other.funding().haircutCost().cents() - base.funding().haircutCost().cents(),
+                base.allocation().levyCharged(),
+                other.allocation().levyCharged(),
+                other.allocation().levyCharged().cents() - base.allocation().levyCharged().cents(),
                 base.gate().coverageRatio(),
                 other.gate().coverageRatio(),
                 base.funding().trades().size(),

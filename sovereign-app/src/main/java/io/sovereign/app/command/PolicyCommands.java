@@ -52,6 +52,7 @@ public class PolicyCommands {
                         .put("coverageWarnRaw", policy.coverageWarn().raw())
                         .put("coverageGateRaw", policy.coverageGate().raw())
                         .put("maxPaymentRetries", policy.maxPaymentRetries())
+                        .put("antiDilutionLevyRaw", policy.antiDilutionLevy().raw())
                         .put("haircutCashRaw", policy.haircutFor(AssetClass.CASH).raw())
                         .put("haircutTbillRaw", policy.haircutFor(AssetClass.TBILL).raw())
                         .put("haircutLiquidLoanRaw", policy.haircutFor(AssetClass.LIQUID_LOAN).raw())

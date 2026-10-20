@@ -24,7 +24,8 @@ public record Policy(
         BelowMinimumAction belowMinimumAfterProration,
         Rate coverageWarn,
         Rate coverageGate,
-        int maxPaymentRetries) {
+        int maxPaymentRetries,
+        Rate antiDilutionLevy) {
 
     public Policy {
         if (version < 1) {
@@ -45,6 +46,9 @@ public record Policy(
         if (maxPaymentRetries < 0) {
             throw new IllegalArgumentException("maxPaymentRetries may not be negative");
         }
+        if (antiDilutionLevy.raw() > Rate.SCALE) {
+            throw new IllegalArgumentException("the anti-dilution levy may not exceed 100% of the haircut cost");
+        }
         for (AssetClass assetClass : AssetClass.values()) {
             if (!haircuts.containsKey(assetClass)) {
                 throw new IllegalArgumentException("no haircut configured for " + assetClass);
@@ -54,7 +58,10 @@ public record Policy(
         haircuts = Collections.unmodifiableMap(new EnumMap<>(haircuts));
     }
 
-    /** The defaults of §4: 5% cap, 2% buffer, cash before T-bills before loans, $25,000 minimum. */
+    /**
+     * The defaults of §4: 5% cap, 2% buffer, cash before T-bills before loans, $25,000 minimum,
+     * and no anti-dilution levy.
+     */
     public static Policy defaults() {
         return builder(1).build();
     }
@@ -75,11 +82,20 @@ public record Policy(
                 .belowMinimumAfterProration(belowMinimumAfterProration)
                 .coverageWarn(coverageWarn)
                 .coverageGate(coverageGate)
-                .maxPaymentRetries(maxPaymentRetries);
+                .maxPaymentRetries(maxPaymentRetries)
+                .antiDilutionLevy(antiDilutionLevy);
     }
 
     public Rate haircutFor(AssetClass assetClass) {
         return haircuts.get(assetClass);
+    }
+
+    /**
+     * True when redeemers are charged for the liquidity they consumed. Off by default, so the cost
+     * falls where §7's dilution report shows it falling: on the investors who stayed.
+     */
+    public boolean chargesAntiDilutionLevy() {
+        return !antiDilutionLevy.isZero();
     }
 
     public boolean carriesForward() {
@@ -98,6 +114,7 @@ public record Policy(
         private Rate coverageWarn = Rate.ONE;
         private Rate coverageGate = Rate.ofRaw(Rate.SCALE / 2);
         private int maxPaymentRetries = 3;
+        private Rate antiDilutionLevy = Rate.ZERO;
 
         private Builder(int version) {
             this.version = version;
@@ -166,6 +183,11 @@ public record Policy(
             return this;
         }
 
+        public Builder antiDilutionLevy(Rate value) {
+            this.antiDilutionLevy = value;
+            return this;
+        }
+
         /** Scales every haircut, as the stress scenarios do when liquidity dries up. */
         public Builder haircutMultiplier(Rate multiplier) {
             Map<AssetClass, Rate> scaled = new EnumMap<>(AssetClass.class);
@@ -176,7 +198,8 @@ public record Policy(
 
         public Policy build() {
             return new Policy(version, redemptionCap, cashBuffer, waterfall, haircuts, fairnessMode,
-                    minimumHolding, belowMinimumAfterProration, coverageWarn, coverageGate, maxPaymentRetries);
+                    minimumHolding, belowMinimumAfterProration, coverageWarn, coverageGate,
+                    maxPaymentRetries, antiDilutionLevy);
         }
     }
 }

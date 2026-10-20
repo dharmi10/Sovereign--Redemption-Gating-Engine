@@ -31,6 +31,7 @@ public record SimulationResult(
      * @param firstWarnPeriod      the first period whose coverage ratio fell below the warn level
      * @param firstGatedNextPeriod the first period that signalled a gate for the next one
      * @param cumulativeHaircutCost total cost of funding redemptions across the run
+     * @param cumulativeLevyCharged the part of that cost recharged to redeemers by the levy
      * @param cumulativeUnmetDemand total units requested and not filled
      * @param finalCoverageRatio   where the fund ended up
      */
@@ -38,6 +39,7 @@ public record SimulationResult(
             Optional<Integer> firstWarnPeriod,
             Optional<Integer> firstGatedNextPeriod,
             Money cumulativeHaircutCost,
+            Money cumulativeLevyCharged,
             Units cumulativeUnmetDemand,
             Units finalQueueSize,
             io.sovereign.domain.money.Rate finalCoverageRatio,
@@ -87,6 +89,8 @@ public record SimulationResult(
                     .put("principalInflowCents", period.principalInflow().cents())
                     .put("subscriptionInflowCents", period.subscriptionInflow().cents())
                     .put("payoutsCents", period.payouts().cents())
+                    .put("levyChargedCents", period.levyCharged().cents())
+                    .put("dilutionBorneCents", period.dilutionBorneByRemaining().cents())
                     .put("coverageRatioRaw", period.coverageRatio().raw())
                     .put("queueUnitsMicro", period.queueSize().microUnits())
                     .put("unmetDemandUnitsMicro", period.unmetDemand().microUnits())
@@ -97,6 +101,7 @@ public record SimulationResult(
                 .put("firstWarnPeriod", summary.firstWarnPeriod().orElse(-1))
                 .put("firstGatedNextPeriod", summary.firstGatedNextPeriod().orElse(-1))
                 .put("cumulativeHaircutCostCents", summary.cumulativeHaircutCost().cents())
+                .put("cumulativeLevyChargedCents", summary.cumulativeLevyCharged().cents())
                 .put("cumulativeUnmetDemandUnitsMicro", summary.cumulativeUnmetDemand().microUnits())
                 .put("finalQueueUnitsMicro", summary.finalQueueSize().microUnits())
                 .put("finalCoverageRatioRaw", summary.finalCoverageRatio().raw())

@@ -127,11 +127,16 @@ public class ReconciliationService {
         return List.copyOf(checks);
     }
 
-    /** The sum of payouts not yet settled must equal the redemption payable balance. */
+    /**
+     * The sum of payouts not yet settled must equal the redemption payable balance.
+     *
+     * <p>Net of any anti-dilution levy, because the levy was withheld rather than owed: the fund
+     * is a creditor for what it will actually pay, which is what the payments projection holds.
+     */
     CheckResult liability(DealingPeriodRow period, PeriodResult result) {
         Money unsettledPayouts = requests.findByPeriod(period.periodId()).stream()
                 .filter(row -> row.status() != RequestStatus.SETTLED)
-                .map(row -> row.payout().orElse(Money.ZERO))
+                .map(RequestRepository.RedemptionRow::netPayout)
                 .reduce(Money.ZERO, Money::plus);
 
         return CheckResult.of(LIABILITY, unsettledPayouts.cents(),

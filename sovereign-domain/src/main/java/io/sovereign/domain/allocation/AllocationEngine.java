@@ -146,7 +146,7 @@ public final class AllocationEngine {
         for (RedemptionRequest request : book) {
             Units allocated = filled.getOrDefault(request.requestId(), Units.ZERO);
             Units remainder = request.requestedUnits().minus(allocated);
-            allocations.add(new Allocation(
+            allocations.add(Allocation.of(
                     request.requestId(),
                     request.investorId(),
                     request.requestedUnits(),
@@ -196,7 +196,7 @@ public final class AllocationEngine {
             } else if (policy.belowMinimumAfterProration() == BelowMinimumAction.FLAG_COMPULSORY) {
                 adjusted.add(allocation.asCompulsoryCandidate());
             } else {
-                adjusted.add(new Allocation(
+                adjusted.add(Allocation.of(
                         allocation.requestId(),
                         allocation.investorId(),
                         allocation.requestedUnits(),
@@ -245,6 +245,7 @@ public final class AllocationEngine {
                 payouts,
                 Money.ofCents(centsAndDust[0].longValueExact()),
                 centsAndDust[1],
-                fillFraction);
+                fillFraction,
+                Money.ZERO);
     }
 }

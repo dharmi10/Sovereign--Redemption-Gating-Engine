@@ -90,12 +90,17 @@ public final class ConservationChecks {
                 result.closingFund().sumOfHoldings().microUnits(), "micro-units");
     }
 
-    /** opening cash + subscriptions + sale proceeds - payouts = closing cash. */
+    /**
+     * opening cash + subscriptions + sale proceeds - payouts settled = closing cash.
+     *
+     * <p>The payout here is net of any anti-dilution levy, because the levy never left the fund:
+     * the waterfall raised the gross amount and the levy stayed behind as cash.
+     */
     static CheckResult cashConservation(Fund openingFund, PeriodResult result) {
         long expected = openingFund.sleeve().cash().cents()
                 + result.subscriptionCash().cents()
                 + result.funding().proceeds().cents()
-                - result.allocation().totalPayout().cents();
+                - result.allocation().totalNetPayout().cents();
         return CheckResult.of(CASH_CONSERVATION,
                 expected, result.closingFund().sleeve().marketValueOf(AssetClass.CASH).cents(), "cents");
     }

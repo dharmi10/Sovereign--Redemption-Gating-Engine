@@ -57,6 +57,7 @@ public final class SimulationRunner {
         List<CarriedRemainder> queue = new ArrayList<>();
 
         Money cumulativeHaircutCost = Money.ZERO;
+        Money cumulativeLevyCharged = Money.ZERO;
         Units cumulativeUnmetDemand = Units.ZERO;
         Optional<Integer> firstWarn = Optional.empty();
         Optional<Integer> firstGated = Optional.empty();
@@ -88,6 +89,7 @@ public final class SimulationRunner {
             Units unmet = result.allocation().demandUnits().minus(result.allocation().allocatedUnits());
             cumulativeUnmetDemand = cumulativeUnmetDemand.plus(unmet);
             cumulativeHaircutCost = cumulativeHaircutCost.plus(result.funding().haircutCost());
+            cumulativeLevyCharged = cumulativeLevyCharged.plus(result.allocation().levyCharged());
             coverageRatio = result.gate().coverageRatio();
 
             if (firstWarn.isEmpty() && coverageRatio.isLessThan(periodPolicy.coverageWarn())) {
@@ -112,12 +114,13 @@ public final class SimulationRunner {
                     fund.illiquidBookValue(),
                     result.funding().haircutCost(),
                     inflows.coupon(), inflows.principal(), result.subscriptionCash(),
-                    result.allocation().totalPayout(), coverageRatio,
+                    result.allocation().totalPayout(), result.allocation().levyCharged(),
+                    result.dilution().costBorneByRemainingInvestors(), coverageRatio,
                     queueTotal(queue), unmet, result.resultDigest()));
         }
 
         SimulationResult.Summary summary = new SimulationResult.Summary(
-                firstWarn, firstGated, cumulativeHaircutCost, cumulativeUnmetDemand,
+                firstWarn, firstGated, cumulativeHaircutCost, cumulativeLevyCharged, cumulativeUnmetDemand,
                 queueTotal(queue), coverageRatio, fund.nav(),
                 fund.unitsOutstanding().isPositive() ? fund.navPerUnit().toPlainString() : "0.000000");
 
@@ -170,6 +173,10 @@ public final class SimulationRunner {
                 : FairnessMode.PRO_RATA_CANCEL);
         if (scenario.fund().minimumHoldingCents() > 0) {
             builder.minimumHolding(Money.ofCents(scenario.fund().minimumHoldingCents()));
+        }
+        if (scenario.levyPermille() > 0) {
+            builder.antiDilutionLevy(Rate.ofRaw(
+                    Math.multiplyExact((long) scenario.levyPermille(), Rate.SCALE / 1000L)));
         }
         return builder.build();
     }

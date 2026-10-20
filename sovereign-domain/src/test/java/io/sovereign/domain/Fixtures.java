@@ -96,7 +96,16 @@ public final class Fixtures {
     }
 
     public static PeriodInputs liquidityConstrained(List<RedemptionRequest> requests) {
+        return liquidityConstrained(requests, Policy.defaults());
+    }
+
+    public static PeriodInputs liquidityConstrained(List<RedemptionRequest> requests, Policy policy) {
         return PeriodInputs.of(PERIOD_ID, DEALING_DATE, liquidityConstrainedFund(),
-                requests, List.of(), Policy.defaults());
+                requests, List.of(), policy);
+    }
+
+    /** The all-cash sleeve of T04 with the worked example's request book. */
+    public static PeriodInputs liquidityConstrained(Policy policy) {
+        return liquidityConstrained(workedExampleRequests(), policy);
     }
 }

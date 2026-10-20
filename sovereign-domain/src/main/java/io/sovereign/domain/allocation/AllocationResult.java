@@ -23,6 +23,8 @@ import java.util.List;
  * @param roundingResidual  whole cents booked to the fund rounding account
  * @param subCentDust       what is left over, as a numerator over {@link Units#VALUE_DIVISOR}
  * @param fillFraction      {@code capacity / demand}, floored, for reporting and statements
+ * @param levyCharged       anti-dilution levy withheld from the payouts and retained by the fund;
+ *                          zero unless the policy charges one
  */
 public record AllocationResult(
         List<Allocation> allocations,
@@ -31,10 +33,26 @@ public record AllocationResult(
         Money totalPayout,
         Money roundingResidual,
         BigInteger subCentDust,
-        Rate fillFraction) {
+        Rate fillFraction,
+        Money levyCharged) {
 
     public AllocationResult {
         allocations = List.copyOf(allocations);
+    }
+
+    /** What the fund actually pays out: the gross payouts less any anti-dilution levy. */
+    public Money totalNetPayout() {
+        return totalPayout.minus(levyCharged);
+    }
+
+    /**
+     * A copy carrying the levy, which can only be computed once funding has revealed the haircut
+     * cost. The gross {@code totalPayout} is left untouched so I4 and the payout conservation
+     * check still compare like with like.
+     */
+    public AllocationResult withLevy(List<Allocation> chargedAllocations, Money levy) {
+        return new AllocationResult(chargedAllocations, demandUnits, allocatedUnits, totalPayout,
+                roundingResidual, subCentDust, fillFraction, levy);
     }
 
     public boolean fullyFilled() {

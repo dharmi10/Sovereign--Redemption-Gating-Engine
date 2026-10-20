@@ -16,6 +16,8 @@ import io.sovereign.domain.request.RequestTier;
  * @param disposition        what happened to the remainder
  * @param tier               the tier this request was allocated in
  * @param compulsoryCandidate true when pro-ration left this investor below the minimum holding
+ * @param levy               anti-dilution levy withheld from the payout; zero unless the policy
+ *                           charges one, in which case the investor is paid {@link #netPayout()}
  */
 public record Allocation(
         String requestId,
@@ -26,7 +28,8 @@ public record Allocation(
         Units remainderUnits,
         RemainderDisposition disposition,
         RequestTier tier,
-        boolean compulsoryCandidate) implements Comparable<Allocation> {
+        boolean compulsoryCandidate,
+        Money levy) implements Comparable<Allocation> {
 
     public Allocation {
         if (allocatedUnits.isGreaterThan(requestedUnits)) {
@@ -34,6 +37,36 @@ public record Allocation(
                     "allocated " + allocatedUnits + " exceeds requested " + requestedUnits
                             + " for request " + requestId);
         }
+        if (levy.isGreaterThan(payout)) {
+            throw new IllegalArgumentException(
+                    "levy " + levy + " exceeds the payout " + payout + " it is withheld from"
+                            + " for request " + requestId);
+        }
+    }
+
+    /**
+     * An allocation with no levy, which is every allocation the engine builds before funding has
+     * happened. The payout stays gross wherever the conservation identity of §7 is checked, since
+     * it is the value of the units cancelled; only the amount instructed to the rail is net.
+     */
+    public static Allocation of(
+            String requestId,
+            String investorId,
+            Units requestedUnits,
+            Units allocatedUnits,
+            Money payout,
+            Units remainderUnits,
+            RemainderDisposition disposition,
+            RequestTier tier,
+            boolean compulsoryCandidate) {
+
+        return new Allocation(requestId, investorId, requestedUnits, allocatedUnits, payout,
+                remainderUnits, disposition, tier, compulsoryCandidate, Money.ZERO);
+    }
+
+    /** What the investor is actually paid: the payout less any anti-dilution levy. */
+    public Money netPayout() {
+        return payout.minus(levy);
     }
 
     public boolean isUnfilled() {
@@ -46,7 +79,13 @@ public record Allocation(
 
     public Allocation asCompulsoryCandidate() {
         return new Allocation(requestId, investorId, requestedUnits, allocatedUnits, payout,
-                remainderUnits, disposition, tier, true);
+                remainderUnits, disposition, tier, true, levy);
+    }
+
+    /** A copy carrying the levy, applied after funding has revealed what the haircut cost. */
+    public Allocation withLevy(Money newLevy) {
+        return new Allocation(requestId, investorId, requestedUnits, allocatedUnits, payout,
+                remainderUnits, disposition, tier, compulsoryCandidate, newLevy);
     }
 
     /** Allocations are reported in request-id order, never in intake or hash order. */

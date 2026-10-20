@@ -61,7 +61,8 @@ public class PolicyController {
                 .minimumHolding(Money.ofCents(request.minimumHoldingCents()))
                 .coverageWarn(Rate.ofRaw(request.coverageWarnRaw()))
                 .coverageGate(Rate.ofRaw(request.coverageGateRaw()))
-                .maxPaymentRetries(request.maxPaymentRetries());
+                .maxPaymentRetries(request.maxPaymentRetries())
+                .antiDilutionLevy(Rate.ofRaw(request.antiDilutionLevyRaw()));
 
         if (request.fairnessMode() != null) {
             builder.fairnessMode(FairnessMode.valueOf(request.fairnessMode()));
@@ -96,7 +97,8 @@ public class PolicyController {
             String belowMinimumAfterProration,
             ApiDtos.RateView coverageWarn,
             ApiDtos.RateView coverageGate,
-            int maxPaymentRetries) {
+            int maxPaymentRetries,
+            ApiDtos.RateView antiDilutionLevy) {
 
         public static PolicyView of(Policy policy) {
             Map<String, ApiDtos.RateView> haircuts = new java.util.LinkedHashMap<>();
@@ -114,7 +116,8 @@ public class PolicyController {
                     policy.belowMinimumAfterProration().name(),
                     ApiDtos.RateView.of(policy.coverageWarn()),
                     ApiDtos.RateView.of(policy.coverageGate()),
-                    policy.maxPaymentRetries());
+                    policy.maxPaymentRetries(),
+                    ApiDtos.RateView.of(policy.antiDilutionLevy()));
         }
     }
 }

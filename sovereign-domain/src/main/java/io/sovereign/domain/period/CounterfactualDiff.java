@@ -46,6 +46,9 @@ public record CounterfactualDiff(
             Money basePayout,
             Money otherPayout,
             long payoutDeltaCents,
+            Money baseLevy,
+            Money otherLevy,
+            long levyDeltaCents,
             RemainderDisposition baseDisposition,
             RemainderDisposition otherDisposition) implements Comparable<InvestorDiff> {
 
@@ -67,6 +70,9 @@ public record CounterfactualDiff(
             Money baseHaircutCost,
             Money otherHaircutCost,
             long haircutCostDeltaCents,
+            Money baseLevyCharged,
+            Money otherLevyCharged,
+            long levyChargedDeltaCents,
             Rate baseCoverageRatio,
             Rate otherCoverageRatio,
             int baseTradeCount,

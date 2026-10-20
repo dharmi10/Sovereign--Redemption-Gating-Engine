@@ -39,8 +39,17 @@ public final class StatementRenderer {
                     + "not by the cap, because selling more would have taken cash below the fund's buffer.");
         }
 
-        sentences.add("You received " + statement.allocatedUnits().toPlainString()
-                + " units at " + statement.navPerUnit() + ", a payment of " + statement.payout() + ".");
+        if (statement.levy().isPositive()) {
+            sentences.add("You received " + statement.allocatedUnits().toPlainString()
+                    + " units at " + statement.navPerUnit() + ", valued at " + statement.payout() + ".");
+            sentences.add("The fund charged an anti-dilution levy of " + statement.levy()
+                    + ", your share of the cost of selling assets to raise this period's redemptions, "
+                    + "so the payment to you is " + statement.netPayout()
+                    + ". The levy stays in the fund for the benefit of the investors who remain.");
+        } else {
+            sentences.add("You received " + statement.allocatedUnits().toPlainString()
+                    + " units at " + statement.navPerUnit() + ", a payment of " + statement.payout() + ".");
+        }
 
         if (!statement.remainderUnits().isZero()) {
             sentences.add(switch (statement.disposition()) {

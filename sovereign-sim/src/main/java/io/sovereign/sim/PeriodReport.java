@@ -28,6 +28,8 @@ public record PeriodReport(
         Money principalInflow,
         Money subscriptionInflow,
         Money payouts,
+        Money levyCharged,
+        Money dilutionBorneByRemaining,
         Rate coverageRatio,
         Units queueSize,
         Units unmetDemand,
@@ -40,6 +42,7 @@ public record PeriodReport(
                 "capacityUnitsMicro", "capacityCents", "fillFractionRaw", "gateState", "gateSignal",
                 "cashCents", "tbillCents", "liquidLoanCents", "illiquidBookCents", "haircutCostCents",
                 "couponInflowCents", "principalInflowCents", "subscriptionInflowCents", "payoutsCents",
+                "levyChargedCents", "dilutionBorneCents",
                 "coverageRatioRaw", "queueUnitsMicro", "unmetDemandUnitsMicro");
     }
 
@@ -54,7 +57,9 @@ public record PeriodReport(
                 Long.toString(liquidLoans.cents()), Long.toString(illiquidBook.cents()),
                 Long.toString(haircutCost.cents()), Long.toString(couponInflow.cents()),
                 Long.toString(principalInflow.cents()), Long.toString(subscriptionInflow.cents()),
-                Long.toString(payouts.cents()), Long.toString(coverageRatio.raw()),
+                Long.toString(payouts.cents()),
+                Long.toString(levyCharged.cents()), Long.toString(dilutionBorneByRemaining.cents()),
+                Long.toString(coverageRatio.raw()),
                 Long.toString(queueSize.microUnits()), Long.toString(unmetDemand.microUnits()));
     }
 }

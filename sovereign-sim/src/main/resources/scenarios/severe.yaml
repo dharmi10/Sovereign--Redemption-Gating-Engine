@@ -53,3 +53,8 @@ settlementDelayDays: [3]
 overRequestFactorPermille: [1200, 1300, 1500, 1500, 1400, 1300, 1200, 1100]
 
 carryForward: true
+
+# The anti-dilution levy of §2, in parts per thousand of the realised haircut cost. Zero is the
+# default policy: the cost of funding redemptions falls on the investors who stayed. Raise it to
+# recharge that cost to the redeemers and compare the two runs.
+antiDilutionLevyPermille: 0

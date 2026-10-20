@@ -47,7 +47,8 @@ public final class ApiDtos {
             String belowMinimumAfterProration,
             @PositiveOrZero long coverageWarnRaw,
             @PositiveOrZero long coverageGateRaw,
-            @PositiveOrZero int maxPaymentRetries) {
+            @PositiveOrZero int maxPaymentRetries,
+            @PositiveOrZero long antiDilutionLevyRaw) {
     }
 
     public record RegisterFundRequest(
@@ -142,6 +143,8 @@ public final class ApiDtos {
             UnitsView requestedUnits,
             UnitsView allocatedUnits,
             MoneyView payout,
+            MoneyView levy,
+            MoneyView netPayout,
             UnitsView remainderUnits,
             String disposition,
             String tier,
@@ -154,6 +157,8 @@ public final class ApiDtos {
                     UnitsView.of(allocation.requestedUnits()),
                     UnitsView.of(allocation.allocatedUnits()),
                     MoneyView.of(allocation.payout()),
+                    MoneyView.of(allocation.levy()),
+                    MoneyView.of(allocation.netPayout()),
                     UnitsView.of(allocation.remainderUnits()),
                     allocation.disposition().name(),
                     allocation.tier().name(),
@@ -191,6 +196,8 @@ public final class ApiDtos {
 
     public record DilutionView(
             MoneyView haircutCost,
+            MoneyView levyCharged,
+            MoneyView costBorneByRemainingInvestors,
             MoneyView redemptionsPaid,
             RateView costAsShareOfPaid,
             String navPerUnitBefore,
@@ -202,13 +209,19 @@ public final class ApiDtos {
         public static DilutionView of(DilutionReport report) {
             return new DilutionView(
                     MoneyView.of(report.haircutCost()),
+                    MoneyView.of(report.levyCharged()),
+                    MoneyView.of(report.costBorneByRemainingInvestors()),
                     MoneyView.of(report.redemptionsPaid()),
                     RateView.of(report.costAsShareOfPaid()),
                     report.navPerUnitBefore().toPlainString(),
                     report.navPerUnitAfter().toPlainString(),
                     report.navPerUnitImpactString(),
                     UnitsView.of(report.remainingUnits()),
-                    "investors who remained in the fund");
+                    report.fullyRecovered()
+                            ? "redeeming investors, through the anti-dilution levy"
+                            : report.levyCharged().isPositive()
+                                    ? "redeeming investors for the levied part, investors who remained for the rest"
+                                    : "investors who remained in the fund");
         }
     }
 
@@ -223,6 +236,8 @@ public final class ApiDtos {
             UnitsView allocatedUnits,
             RateView fillFraction,
             MoneyView totalPayout,
+            MoneyView levyCharged,
+            MoneyView totalNetPayout,
             MoneyView roundingResidual,
             String subCentDust,
             List<AllocationView> allocations,
@@ -259,6 +274,8 @@ public final class ApiDtos {
                     UnitsView.of(result.allocation().allocatedUnits()),
                     RateView.of(result.allocation().fillFraction()),
                     MoneyView.of(result.allocation().totalPayout()),
+                    MoneyView.of(result.allocation().levyCharged()),
+                    MoneyView.of(result.allocation().totalNetPayout()),
                     MoneyView.of(result.allocation().roundingResidual()),
                     result.allocation().subCentDust().toString(),
                     result.allocation().allocations().stream().map(AllocationView::of).toList(),
@@ -281,6 +298,8 @@ public final class ApiDtos {
             UnitsView requestedUnits,
             UnitsView allocatedUnits,
             MoneyView payout,
+            MoneyView levy,
+            MoneyView netPayout,
             UnitsView remainderUnits,
             String disposition,
             UnitsView demandUnits,
@@ -300,6 +319,8 @@ public final class ApiDtos {
                     UnitsView.of(statement.requestedUnits()),
                     UnitsView.of(statement.allocatedUnits()),
                     MoneyView.of(statement.payout()),
+                    MoneyView.of(statement.levy()),
+                    MoneyView.of(statement.netPayout()),
                     UnitsView.of(statement.remainderUnits()),
                     statement.disposition().name(),
                     UnitsView.of(statement.demandUnits()),

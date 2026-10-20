@@ -131,7 +131,7 @@ class GoldenScenarioTest {
                         severe.subscriptionInflowPctNavBasisPoints(), severe.illiquidMarkChangeBasisPoints(),
                         severe.couponYieldAnnualBasisPoints(), severe.principalRepaymentBasisPoints(),
                         severe.haircutMultiplierPermille(), severe.settlementDelayDays(),
-                        severe.overRequestFactorPermille(), false),
+                        severe.overRequestFactorPermille(), severe.antiDilutionLevyPermille(), false),
                 Policy.builder(2).fairnessMode(FairnessMode.PRO_RATA_CANCEL).build());
 
         assertThat(cancel.digest())
@@ -140,6 +140,71 @@ class GoldenScenarioTest {
         assertThat(cancel.summary().finalQueueSize().isZero())
                 .as("nothing queues under PRO_RATA_CANCEL")
                 .isTrue();
+    }
+
+    /**
+     * The levy compared against no levy over a whole stressed run.
+     *
+     * <p>Within any one period the levy moves the cost and nothing else: the same investors are
+     * allocated the same units, and the charge exactly covers the haircut. Across periods it does
+     * more than that, and the simulator is what shows it — the levy stays in the sleeve, so the
+     * fund enters each later period with more cash, sells fewer loans, and pays a smaller haircut.
+     * Over the adverse run the levied fund's cumulative cost of funding is lower than the
+     * unlevied fund's. That is not a rounding artefact; it is the compounding benefit of not
+     * leaking value out of the sleeve every quarter, and it is the argument for the policy.
+     */
+    @Test
+    @DisplayName("an anti-dilution levy moves the cost within a period and lowers it across the run")
+    void theLevyMovesTheCostAndCompounds() {
+        Scenario adverse = ScenarioLoader.bundled("adverse");
+
+        SimulationResult without = SimulationRunner.run(adverse, Policy.defaults());
+        SimulationResult with = SimulationRunner.run(
+                withLevy(adverse, 1_000), Policy.builder(2).build());
+
+        assertThat(with.summary().cumulativeLevyCharged())
+                .as("a levy at 100% recovers the whole cost of funding its own run")
+                .isEqualTo(with.summary().cumulativeHaircutCost());
+        assertThat(without.summary().cumulativeLevyCharged()).isEqualTo(
+                io.sovereign.domain.money.Money.ZERO);
+
+        assertThat(with.summary().cumulativeHaircutCost().isLessThan(
+                without.summary().cumulativeHaircutCost()))
+                .as("retaining the levy leaves more cash in the sleeve, so later periods sell less: "
+                        + "%s levied against %s unlevied",
+                        with.summary().cumulativeHaircutCost(),
+                        without.summary().cumulativeHaircutCost())
+                .isTrue();
+
+        // The first period opens on the same fund under both policies, so it isolates the effect
+        // of the levy from the effect of the cash it leaves behind.
+        PeriodReport firstWithout = without.periods().get(0);
+        PeriodReport firstWith = with.periods().get(0);
+        assertThat(firstWith.demandUnits()).isEqualTo(firstWithout.demandUnits());
+        assertThat(firstWith.capacityUnits()).isEqualTo(firstWithout.capacityUnits());
+        assertThat(firstWith.gateState()).isEqualTo(firstWithout.gateState());
+        assertThat(firstWith.payouts()).isEqualTo(firstWithout.payouts());
+        assertThat(firstWith.haircutCost()).isEqualTo(firstWithout.haircutCost());
+        assertThat(firstWith.levyCharged()).isEqualTo(firstWithout.haircutCost());
+
+        assertThat(firstWithout.dilutionBorneByRemaining().isPositive())
+                .as("without a levy the remaining investors bear the cost")
+                .isTrue();
+        assertThat(with.periods()).allSatisfy(period ->
+                assertThat(period.dilutionBorneByRemaining())
+                        .as("period %d leaves nothing for the remaining investors to bear",
+                                period.period())
+                        .isEqualTo(io.sovereign.domain.money.Money.ZERO));
+    }
+
+    private static Scenario withLevy(Scenario scenario, int permille) {
+        return new Scenario(scenario.name(), scenario.description(), scenario.periods(), 2,
+                scenario.fund(), scenario.redemptionDemandPctNavBasisPoints(),
+                scenario.demandConcentrationPermille(), scenario.subscriptionInflowPctNavBasisPoints(),
+                scenario.illiquidMarkChangeBasisPoints(), scenario.couponYieldAnnualBasisPoints(),
+                scenario.principalRepaymentBasisPoints(), scenario.haircutMultiplierPermille(),
+                scenario.settlementDelayDays(), scenario.overRequestFactorPermille(), permille,
+                scenario.carryForward());
     }
 
     /** Walks up from the module directory to the repository root, where {@code golden/} lives. */

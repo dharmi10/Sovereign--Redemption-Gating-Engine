@@ -36,8 +36,9 @@ public class PolicyRepository {
                             version, redemption_cap_raw, cash_buffer_raw, waterfall,
                             haircut_cash_raw, haircut_tbill_raw, haircut_liquid_loan_raw,
                             fairness_mode, minimum_holding_cents, below_minimum_after_proration,
-                            coverage_warn_raw, coverage_gate_raw, max_payment_retries)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            coverage_warn_raw, coverage_gate_raw, max_payment_retries,
+                            anti_dilution_levy_raw)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """)
                 .params(policy.version(),
                         policy.redemptionCap().raw(),
@@ -51,7 +52,8 @@ public class PolicyRepository {
                         policy.belowMinimumAfterProration().name(),
                         policy.coverageWarn().raw(),
                         policy.coverageGate().raw(),
-                        policy.maxPaymentRetries())
+                        policy.maxPaymentRetries(),
+                        policy.antiDilutionLevy().raw())
                 .update();
     }
 
@@ -103,6 +105,7 @@ public class PolicyRepository {
                 BelowMinimumAction.valueOf(rs.getString("below_minimum_after_proration")),
                 Rate.ofRaw(rs.getLong("coverage_warn_raw")),
                 Rate.ofRaw(rs.getLong("coverage_gate_raw")),
-                rs.getInt("max_payment_retries"));
+                rs.getInt("max_payment_retries"),
+                Rate.ofRaw(rs.getLong("anti_dilution_levy_raw")));
     }
 }

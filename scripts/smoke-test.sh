@@ -48,7 +48,8 @@ post /policies policy-1 '{
   "belowMinimumAfterProration": "FLAG_COMPULSORY",
   "coverageWarnRaw": 1000000,
   "coverageGateRaw": 500000,
-  "maxPaymentRetries": 3
+  "maxPaymentRetries": 3,
+  "antiDilutionLevyRaw": 0
 }' | head -c 400; echo
 
 say "2. Register Northbank: \$9,000,000 of loans, \$1,000,000 of sleeve, 1,000,000 units"

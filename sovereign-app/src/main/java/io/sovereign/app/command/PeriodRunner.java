@@ -177,6 +177,7 @@ public class PeriodRunner {
                         .put("gateSignal", result.gate().signal())
                         .put("allocatedUnitsMicro", result.allocation().allocatedUnits().microUnits())
                         .put("totalPayoutCents", result.allocation().totalPayout().cents())
+                        .put("levyChargedCents", result.allocation().levyCharged().cents())
                         .put("roundingResidualCents", result.allocation().roundingResidual().cents())
                         .put("inputDigest", result.inputDigest())
                         .put("resultDigest", result.resultDigest()),
@@ -190,6 +191,7 @@ public class PeriodRunner {
                             .put("investorId", allocation.investorId())
                             .put("allocatedUnitsMicro", allocation.allocatedUnits().microUnits())
                             .put("payoutCents", allocation.payout().cents())
+                            .put("levyCents", allocation.levy().cents())
                             .put("remainderUnitsMicro", allocation.remainderUnits().microUnits())
                             .put("disposition", allocation.disposition())
                             .put("compulsoryCandidate", allocation.compulsoryCandidate()),
@@ -336,8 +338,9 @@ public class PeriodRunner {
         for (RequestRepository.RedemptionRow request : allocated) {
             requests.updateStatus(request.requestId(), RequestStatus.FUNDED);
 
-            io.sovereign.domain.money.Money amount = request.payout()
-                    .orElse(io.sovereign.domain.money.Money.ZERO);
+            // Net of any anti-dilution levy: the levy was withheld, so it is not instructed and
+            // never reaches the rail. The gross payout stays on the request row for conservation.
+            io.sovereign.domain.money.Money amount = request.netPayout();
             if (!amount.isPositive()) {
                 continue;
             }

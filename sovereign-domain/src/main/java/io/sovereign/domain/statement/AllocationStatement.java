@@ -25,6 +25,8 @@ public record AllocationStatement(
         Units requestedUnits,
         Units allocatedUnits,
         Money payout,
+        Money levy,
+        Money netPayout,
         Units remainderUnits,
         RemainderDisposition disposition,
         Units demandUnits,

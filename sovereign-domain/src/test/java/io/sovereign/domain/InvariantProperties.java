@@ -7,7 +7,9 @@ import io.sovereign.domain.money.Units;
 import io.sovereign.domain.period.DealingPeriodEngine;
 import io.sovereign.domain.period.PeriodInputs;
 import io.sovereign.domain.period.PeriodResult;
+import io.sovereign.domain.money.Rate;
 import io.sovereign.domain.policy.AssetClass;
+import io.sovereign.domain.policy.Policy;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
@@ -207,5 +209,53 @@ class InvariantProperties {
         PeriodResult after = DealingPeriodEngine.run(reordered);
         assertThat(after.resultDigest()).isEqualTo(ordered.resultDigest());
         assertThat(after.allocation().allocations()).isEqualTo(ordered.allocation().allocations());
+    }
+
+    /**
+     * I11. The anti-dilution levy recovers part of a cost that was actually realised and charges
+     * it to the investors who caused it, and it can do neither more nor less than that: never more
+     * than the haircut, never more than the payment it is withheld from, and never a cent lost
+     * between the total charged and the sum of the charges.
+     */
+    @Property(tries = TRIALS)
+    void i11_theLevyNeverExceedsTheCostOrAnyPayout(
+            @ForAll("periods") PeriodInputs inputs,
+            @ForAll @IntRange(min = 1, max = 1_000) int levyPermille) {
+
+        Policy levied = inputs.policy().toBuilder(inputs.policy().version() + 1)
+                .antiDilutionLevy(Rate.ofRaw(levyPermille * (Rate.SCALE / 1_000L)))
+                .build();
+
+        PeriodResult base = DealingPeriodEngine.run(inputs);
+        PeriodResult result = DealingPeriodEngine.run(inputs.underPolicy(levied));
+
+        Money charged = result.allocation().levyCharged();
+
+        assertThat(charged.cents())
+                .as("the levy never exceeds the cost it recovers")
+                .isBetween(0L, result.funding().haircutCost().cents());
+
+        Money summed = Money.ZERO;
+        for (Allocation allocation : result.allocation().allocations()) {
+            assertThat(allocation.levy().cents())
+                    .as("no charge exceeds the payment it is withheld from")
+                    .isBetween(0L, allocation.payout().cents());
+            summed = summed.plus(allocation.levy());
+        }
+        assertThat(summed).as("the charges sum to the levy").isEqualTo(charged);
+
+        assertThat(result.dilution().costBorneByRemainingInvestors())
+                .as("what the levy did not recover is what the remaining investors bear")
+                .isEqualTo(result.funding().haircutCost().minusOrZero(charged));
+
+        // The levy is a transfer, not a decision: it cannot change who was allocated what.
+        assertThat(result.allocation().allocatedUnits()).isEqualTo(base.allocation().allocatedUnits());
+        assertThat(result.allocation().totalPayout()).isEqualTo(base.allocation().totalPayout());
+        assertThat(result.capacity()).isEqualTo(base.capacity());
+
+        // And it stays in the fund: closing cash is higher by exactly what was charged.
+        assertThat(result.closingFund().sleeve().marketValueOf(AssetClass.CASH).cents())
+                .isEqualTo(base.closingFund().sleeve().marketValueOf(AssetClass.CASH).cents()
+                        + charged.cents());
     }
 }

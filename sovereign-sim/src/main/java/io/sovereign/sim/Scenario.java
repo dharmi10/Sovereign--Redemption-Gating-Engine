@@ -28,6 +28,7 @@ public record Scenario(
         List<Integer> haircutMultiplierPermille,
         List<Integer> settlementDelayDays,
         List<Integer> overRequestFactorPermille,
+        Integer antiDilutionLevyPermille,
         boolean carryForward) {
 
     /** The fund the scenario starts from. */
@@ -53,6 +54,15 @@ public record Scenario(
             return 0;
         }
         return series.get(Math.min(period, series.size() - 1));
+    }
+
+    /**
+     * The share of the realised haircut cost recharged to redeemers, in parts per thousand.
+     * Absent or zero means no levy, which is the default policy and what every bundled scenario
+     * uses; a scenario sets it to compare the two under the same stress.
+     */
+    public int levyPermille() {
+        return antiDilutionLevyPermille == null ? 0 : antiDilutionLevyPermille;
     }
 
     public Scenario {

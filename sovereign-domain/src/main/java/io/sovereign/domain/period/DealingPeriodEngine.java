@@ -7,6 +7,7 @@ import io.sovereign.domain.capacity.Capacity;
 import io.sovereign.domain.capacity.CapacityCalculator;
 import io.sovereign.domain.digest.Digest;
 import io.sovereign.domain.digest.PeriodDigests;
+import io.sovereign.domain.dilution.AntiDilutionLevy;
 import io.sovereign.domain.dilution.DilutionReport;
 import io.sovereign.domain.fund.Fund;
 import io.sovereign.domain.funding.FundingPlan;
@@ -63,8 +64,19 @@ public final class DealingPeriodEngine {
                 inputs.policy(),
                 (assetClass, sellValue) -> Digest.fundingTradeId(inputs.periodId(), assetClass.name()));
 
+        // The optional levy of §2, charged only now that funding has revealed what the haircut
+        // actually cost. The gross payout is what the waterfall raised and what the units were
+        // worth; the levy is withheld from the payment and stays in the fund as cash.
+        AntiDilutionLevy.Charge levy = AntiDilutionLevy.charge(
+                allocation.allocations(), allocation.totalPayout(), funding.haircutCost(), inputs.policy());
+        allocation = allocation.withLevy(levy.allocations(), levy.totalLevy());
+
         // The register side: units cancelled at the dealing date, then this period's issuances.
         Fund fund = openingFund.withSleeve(funding.closingSleeve());
+        if (allocation.levyCharged().isPositive()) {
+            // Funding deducted the gross payout from sleeve cash; only the net leaves the fund.
+            fund = fund.withSleeve(fund.sleeve().plusCash(allocation.levyCharged()));
+        }
         for (Allocation line : allocation.allocations()) {
             fund = fund.cancelUnits(line.investorId(), line.allocatedUnits());
         }
@@ -91,6 +103,7 @@ public final class DealingPeriodEngine {
 
         DilutionReport dilution = DilutionReport.of(
                 funding.haircutCost(),
+                allocation.levyCharged(),
                 allocation.totalPayout(),
                 navPerUnit,
                 fund.unitsOutstanding().isPositive() ? fund.navPerUnit() : navPerUnit,
