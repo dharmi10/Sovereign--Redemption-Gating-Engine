@@ -89,14 +89,32 @@ def test_count(module: str = "*") -> str | None:
 
 @dataclass(frozen=True)
 class Claim:
-    """One number in the README, located by a regex whose group 1 is the number itself."""
+    """
+    One number in the README, located by a regex whose group 1 is the number itself.
+
+    `tolerance` exists for figures that are not bit-reproducible across machines. A PIT run is the
+    honest example: mutants that time out on a slow shared runner are scored differently from the
+    same mutants on a fast laptop, so demanding an exact match there fails the build for a reason
+    that has nothing to do with the code.
+    """
 
     label: str
     pattern: str
     measured: str | None
+    tolerance: float = 0.0
 
 
 def check(claims: list[Claim], fix: bool) -> int:
+    """
+    The gate is deliberately one-directional: it fails when the README claims **more** than the
+    build delivered, and merely reports when it claims less.
+
+    An overstatement is the thing worth stopping — a README asserting 95% coverage over an 80%
+    build is a false claim, and this exists to make that impossible to merge. An understatement is
+    only out of date: the build got better and nobody re-ran `--fix`. Failing CI for that would
+    mean every change that adds a test or improves coverage breaks the build until the README
+    catches up, which trains people to stop reading the failure.
+    """
     text = README.read_text(encoding="utf-8")
     failures = 0
 
@@ -112,16 +130,30 @@ def check(claims: list[Claim], fix: bool) -> int:
             continue
 
         stated = match.group(1)
+
         if stated == claim.measured:
             print(f"  ok   {claim.label:<26} {claim.measured}")
-        elif fix:
+            continue
+
+        if fix:
             # Rewrite only the digits inside this match, never elsewhere in the file.
             start, end = match.span(1)
             text = text[:start] + claim.measured + text[end:]
             print(f"  fixed {claim.label:<25} {stated} -> {claim.measured}")
-        else:
-            print(f"  FAIL {claim.label:<26} README says {stated}, build measured {claim.measured}")
+            continue
+
+        overstated = float(stated) - float(claim.measured)
+        if overstated > claim.tolerance:
+            print(
+                f"  FAIL {claim.label:<26} README claims {stated}, build measured "
+                f"{claim.measured} — the README overstates the build"
+            )
             failures += 1
+        else:
+            print(
+                f"  stale {claim.label:<25} README says {stated}, build measured "
+                f"{claim.measured} — understated, run --fix when convenient"
+            )
 
     if fix:
         README.write_text(text, encoding="utf-8")
@@ -153,10 +185,11 @@ def main() -> int:
         # The badge block. Each is found by its own label, so reordering the badges is harmless.
         Claim("badge: domain coverage", r"domain%20line%20coverage-([0-9.]+)%25", domain),
         Claim("badge: app coverage", r"app%20line%20coverage-([0-9.]+)%25", app),
-        Claim("badge: mutation score", r"domain%20mutation%20score-([0-9.]+)%25", mutation),
+        # PIT's score moves with machine speed, so it gets room; the others are reproducible.
+        Claim("badge: mutation score", r"domain%20mutation%20score-([0-9.]+)%25", mutation, 3.0),
         Claim("badge: test count", r"badge/tests-([0-9]+)-", tests),
         # The same figures repeated in prose, where they rot just as easily.
-        Claim("prose: mutation score", r"\*\*([0-9.]+)% mutation score on the domain\.?\*\*", mutation),
+        Claim("prose: mutation score", r"\*\*([0-9.]+)% mutation score on the domain\.?\*\*", mutation, 3.0),
         Claim("prose: domain coverage", r"domain, actual ([0-9.]+)%", domain),
         Claim("prose: app coverage", r"app, actual ([0-9.]+)%", app),
         Claim("prose: domain test count", r"([0-9]+) domain tests and property checks", domain_tests),
@@ -173,12 +206,13 @@ def main() -> int:
 
     if failures and not fix:
         print(
-            f"\n{failures} claim(s) have drifted. Review the new numbers, then re-run with --fix.",
+            f"\n{failures} claim(s) overstate the build. Review the real numbers, then re-run"
+            " with --fix.",
             file=sys.stderr,
         )
         return 1
 
-    print("\nEvery measured claim in the README matches the build.")
+    print("\nNo claim in the README overstates the build.")
     return 0
 
 

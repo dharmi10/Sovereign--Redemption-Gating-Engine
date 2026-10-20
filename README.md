@@ -613,9 +613,15 @@ every write carries a fixed `Idempotency-Key`, and `run` on a closed period with
 is a no-op (T11), so deploying twice neither corrupts the demo fund nor raises a false failure.
 
 Every number in the badges above and in points 1 and 3 is recomputed from the JaCoCo CSV, the PIT
-XML and the surefire XML on each run, and the build **fails if this README has drifted from
-them** — [`scripts/check_badges.py`](scripts/check_badges.py). Static badges rot; a checked static
-badge does not. After a deliberate change, `python scripts/check_badges.py --fix` rewrites them.
+XML and the surefire XML on each run, and the build **fails if this README claims more than the
+build delivered** — [`scripts/check_badges.py`](scripts/check_badges.py). Static badges rot; a
+checked static badge does not.
+
+The gate is one-directional on purpose. Overstating is a false claim and stops the build;
+understating only means the build improved and nobody re-ran
+`python3 scripts/check_badges.py --fix`, which is reported and allowed. PIT also gets a tolerance,
+because a mutant that times out on a shared runner is scored differently from the same mutant on a
+fast laptop, and failing CI over that teaches people to ignore the failure.
 
 ---
 
