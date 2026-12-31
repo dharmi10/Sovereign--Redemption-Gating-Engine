@@ -4,7 +4,7 @@
 ![java](https://img.shields.io/badge/Java-21-007396)
 ![spring boot](https://img.shields.io/badge/Spring%20Boot-3.3-6DB33F)
 ![postgres](https://img.shields.io/badge/PostgreSQL-16-336791)
-![domain line coverage](https://img.shields.io/badge/domain%20line%20coverage-95.2%25-brightgreen)
+![domain line coverage](https://img.shields.io/badge/domain%20line%20coverage-95.0%25-brightgreen)
 ![mutation score](https://img.shields.io/badge/domain%20mutation%20score-87%25-brightgreen)
 ![app line coverage](https://img.shields.io/badge/app%20line%20coverage-91.5%25-brightgreen)
 ![tests](https://img.shields.io/badge/tests-251-brightgreen)
@@ -319,11 +319,18 @@ A `FaultInjector`, active only in the test profile, throws after a named step so
 rather than asserted — see
 [`PaymentAndRecoveryTest`](sovereign-app/src/test/java/io/sovereign/app/PaymentAndRecoveryTest.java).
 
-**Tamper resistance** is where it is in a real fund: the `events` table has an append-only trigger,
-the application role has no `UPDATE`/`DELETE` grant, published policy versions have an immutability
-trigger, and an external auditor holds a copy. The digests prove *replay equality*; they are not a
-defence against a determined insider, and a hash-chained log would look impressive while protecting
-against nobody in particular.
+**Tamper resistance** is where it is in a real fund, and it is enforced in two layers that fail
+differently on purpose. The application role holds no `UPDATE`/`DELETE` grant on `events` or
+`policies` ([`V5`](sovereign-app/src/main/resources/db/migration/V5__append_only_grants.sql)), so
+those statements are refused before any application or trigger code runs — the control an auditor
+can read straight off `information_schema.role_table_grants`. Behind it, the append-only trigger on
+`events` ([`V1`](sovereign-app/src/main/resources/db/migration/V1__events.sql)) and the immutability
+trigger on `policies` ([`V2`](sovereign-app/src/main/resources/db/migration/V2__projections.sql))
+refuse the write even from a role that does hold the grant; `eventsAreAppendOnly` grants each
+privilege back specifically to prove that second layer, because a test that only asserts the trigger
+passes just as happily with no grants configured at all. Beyond both, an external auditor holds a
+copy. The digests prove *replay equality*; they are not a defence against a determined insider, and
+a hash-chained log would look impressive while protecting against nobody in particular.
 
 ---
 
@@ -570,7 +577,7 @@ sovereign-domain/   money · policy · allocation · capacity · funding · gate
 sovereign-sim/      scenario loader + multi-period runner, scenarios/{baseline,adverse,severe}.yaml
 sovereign-app/      api · command · query · eventstore · projection · recon · rail · ta
                     db/migration/V1__events.sql V2__projections.sql V3__idempotency.sql
-                                 V4__anti_dilution_levy.sql
+                                 V4__anti_dilution_levy.sql V5__append_only_grants.sql
 sovereign-console/  read-only React console (Vite + TypeScript), served at /console
 golden/             committed scenario outputs, digests and CSV
 docs/adr/           0001–0010
@@ -591,7 +598,7 @@ gate on `domain`; `image` gates on all three before it; and only `main` pushes a
 1. **domain** — compile, 180 domain tests and property checks, golden scenario digests, ArchUnit
 2. **console** — `tsc --noEmit` under `strict`, then the production bundle
 3. **integration** — the full suite against a Postgres service container; JaCoCo gates at 90%
-   (domain, actual 95.2%) and 75% (app, actual 91.5%)
+   (domain, actual 95.0%) and 75% (app, actual 91.5%)
 4. **mutation** — PIT on the domain, threshold 75%
 5. **image** — multi-stage build (console, then service), then the T01 smoke test against a
    throwaway Postgres

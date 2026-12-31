@@ -277,22 +277,79 @@ class DealingPeriodLifecycleTest extends PostgresIntegrationTest {
                 .extracting(e -> ((SovereignException) e).problem())
                 .isEqualTo(SovereignProblem.POLICY_VERSION_EXISTS);
 
-        assertThatThrownBy(() -> jdbc.sql("update policies set redemption_cap_raw = 70000 where version = 1")
-                .update())
-                .as("the database refuses the edit, not just the application")
+        String edit = "update policies set redemption_cap_raw = 70000 where version = 1";
+
+        // The assertions below read the cause chain rather than the top message, because the two
+        // layers surface differently through Spring's exception translation. A trigger raises
+        // SQLSTATE P0001, which has no dedicated translation, so the driver's text survives into
+        // the message. A missing grant raises 42501, which Spring maps to BadSqlGrammarException —
+        // a message carrying only the offending SQL, with "permission denied for table policies"
+        // left on the PSQLException underneath. Matching the chain keeps both halves honest
+        // without asserting on which exception type Spring happens to choose.
+        assertThatThrownBy(() -> jdbc.sql(edit).update())
+                .as("the role holds no UPDATE grant, so the edit never reaches the trigger")
+                .hasStackTraceContaining("permission denied");
+
+        assertThatThrownBy(() -> withPrivilege("update", "policies", () -> jdbc.sql(edit).update()))
+                .as("and the trigger refuses it even for a role that does hold the grant")
                 .hasMessageContaining("immutable");
     }
 
+    /**
+     * Append-only is enforced twice, and the two layers fail differently on purpose.
+     *
+     * <p>V5 leaves the application role without an UPDATE or DELETE grant on {@code events}, so the
+     * statement is refused before any trigger runs — that is the control an auditor reads off
+     * {@code information_schema.role_table_grants} without trusting a line of application code. V1's
+     * trigger is what still holds when a role does have the privilege, which is why this test grants
+     * each one back to reach it. Asserting only the trigger, as this test once did, would have passed
+     * just as happily with no grants configured at all, which is precisely what was the case.
+     */
     @Test
     @DisplayName("the events table is append-only in the database, not merely by convention")
     void eventsAreAppendOnly() {
         setUpWorkedExample();
-        assertThat(events.count()).isPositive();
+        long before = events.count();
+        assertThat(before).isPositive();
 
-        assertThatThrownBy(() -> jdbc.sql("update events set payload = '{}'::jsonb where seq = 1").update())
+        String rewrite = "update events set payload = '{}'::jsonb where seq = 1";
+        String erase = "delete from events where seq = 1";
+
+        assertThatThrownBy(() -> jdbc.sql(rewrite).update())
+                .as("the outer layer: the role was never granted UPDATE on events")
+                .hasStackTraceContaining("permission denied");
+
+        assertThatThrownBy(() -> jdbc.sql(erase).update())
+                .as("the outer layer: the role was never granted DELETE on events")
+                .hasStackTraceContaining("permission denied");
+
+        assertThatThrownBy(() -> withPrivilege("update", "events", () -> jdbc.sql(rewrite).update()))
+                .as("the inner layer: the trigger refuses a rewrite by a role holding the grant")
                 .hasMessageContaining("append-only");
 
-        assertThatThrownBy(() -> jdbc.sql("delete from events where seq = 1").update())
+        assertThatThrownBy(() -> withPrivilege("delete", "events", () -> jdbc.sql(erase).update()))
+                .as("the inner layer: the trigger refuses an erase by a role holding the grant")
                 .hasMessageContaining("append-only");
+
+        assertThat(events.count())
+                .as("four attempts, no row changed")
+                .isEqualTo(before);
+    }
+
+    /**
+     * Runs one statement as the application role with a single privilege granted back to it, and
+     * revokes that privilege again afterwards whatever happens.
+     *
+     * <p>This is how the test reaches the trigger at all: without the grant the statement is refused
+     * before any trigger runs, which proves the outer layer and hides the inner one. Nothing here is
+     * transactional, so each statement commits or fails on its own and the revoke always lands.
+     */
+    private void withPrivilege(String privilege, String table, Runnable statement) {
+        admin.sql("grant " + privilege + " on " + table + " to " + appRole()).update();
+        try {
+            statement.run();
+        } finally {
+            admin.sql("revoke " + privilege + " on " + table + " from " + appRole()).update();
+        }
     }
 }

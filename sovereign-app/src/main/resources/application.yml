@@ -1,10 +1,16 @@
 spring:
   application:
     name: sovereign
+  # Two roles, on purpose. The service runs as a least-privilege role that cannot UPDATE or DELETE
+  # `events` or `policies` (V5), so append-only is a privilege the process does not hold rather than
+  # a rule it promises to keep. Flyway keeps the administrative credentials, because migrating the
+  # schema is the one job that legitimately needs them. SOVEREIGN_DB_* therefore stays the admin
+  # pair it always was, and the new SOVEREIGN_APP_DB_* pair defaults to the role V5 creates — so an
+  # existing deployment needs no new variables to pick this up.
   datasource:
     url: ${SOVEREIGN_DB_URL:jdbc:postgresql://localhost:5432/sovereign}
-    username: ${SOVEREIGN_DB_USER:sovereign}
-    password: ${SOVEREIGN_DB_PASSWORD:sovereign}
+    username: ${SOVEREIGN_APP_DB_USER:sovereign_app}
+    password: ${SOVEREIGN_APP_DB_PASSWORD:sovereign_app}
     hikari:
       maximum-pool-size: 10
       # Every command is one short transaction. A long-running one here means a step is doing
@@ -14,6 +20,16 @@ spring:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: false
+    # An explicit url rather than an inherited one, so Flyway always builds its own connection and
+    # the application's pool is never opened before V5 has created the role it connects as. On a
+    # fresh database that ordering is the difference between a clean first start and a service that
+    # cannot authenticate against a schema it has not migrated yet.
+    url: ${SOVEREIGN_DB_URL:jdbc:postgresql://localhost:5432/sovereign}
+    user: ${SOVEREIGN_DB_USER:sovereign}
+    password: ${SOVEREIGN_DB_PASSWORD:sovereign}
+    placeholders:
+      appRole: ${SOVEREIGN_APP_DB_USER:sovereign_app}
+      appRolePassword: ${SOVEREIGN_APP_DB_PASSWORD:sovereign_app}
   jackson:
     default-property-inclusion: non_null
     serialization:

@@ -290,10 +290,20 @@ jobs:
           region: ${{ vars.CLOUD_RUN_REGION }}
           image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
           flags: --port=8080 --cpu-boost --min-instances=0 --max-instances=4
+          # Two roles, as V5 and application.yml describe. SOVEREIGN_DB_* is the administrative
+          # pair Flyway migrates with; SOVEREIGN_APP_DB_* is the least-privilege role the service
+          # itself connects as, which holds no UPDATE or DELETE on `events` or `policies`. The
+          # app-role secrets are passed explicitly rather than left to their defaults: those
+          # defaults are the local-development credentials, published in docker-compose.yml, and a
+          # deployed revision quietly authenticating with a password anyone can read from the
+          # repository would undo the control this role exists to provide. Where the secrets are
+          # unset the defaults still apply, so an existing deployment keeps working unchanged.
           env_vars: |
             SOVEREIGN_DB_URL=${{ secrets.SOVEREIGN_DB_URL }}
             SOVEREIGN_DB_USER=${{ secrets.SOVEREIGN_DB_USER }}
             SOVEREIGN_DB_PASSWORD=${{ secrets.SOVEREIGN_DB_PASSWORD }}
+            SOVEREIGN_APP_DB_USER=${{ secrets.SOVEREIGN_APP_DB_USER || 'sovereign_app' }}
+            SOVEREIGN_APP_DB_PASSWORD=${{ secrets.SOVEREIGN_APP_DB_PASSWORD || 'sovereign_app' }}
 
       # The same script CI runs against the throwaway container and the README tells a reader to
       # run locally. It is re-runnable by construction: every write carries a fixed

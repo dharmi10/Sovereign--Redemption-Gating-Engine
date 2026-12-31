@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -81,17 +82,46 @@ public abstract class PostgresIntegrationTest {
         }
     }
 
+    /** The role V5 creates and the application connects as; see {@link #admin}. */
+    private static final String APP_USER =
+            System.getenv().getOrDefault("SOVEREIGN_APP_DB_USER", "sovereign_app");
+    private static final String APP_PASSWORD =
+            System.getenv().getOrDefault("SOVEREIGN_APP_DB_PASSWORD", "sovereign_app");
+
+    private static String jdbcUrl() {
+        return POSTGRES != null ? POSTGRES.getJdbcUrl() : EXTERNAL_URL;
+    }
+
+    private static String adminUser() {
+        return POSTGRES != null ? POSTGRES.getUsername() : EXTERNAL_USER;
+    }
+
+    private static String adminPassword() {
+        return POSTGRES != null ? POSTGRES.getPassword() : EXTERNAL_PASSWORD;
+    }
+
+    /**
+     * The suite runs under the same two roles production does, rather than under one convenient
+     * superuser.
+     *
+     * <p>That is not tidiness. Every grant V5 withholds is a way the application can fail in
+     * production and nowhere else, so a suite connecting as an administrator proves the engine works
+     * given every privilege rather than given the privileges it actually has. Running it as
+     * {@code sovereign_app} means a missing grant surfaces here, on the test that needed it, instead
+     * of in a smoke test against a deployed revision.
+     */
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
-        if (POSTGRES != null) {
-            registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-            registry.add("spring.datasource.username", POSTGRES::getUsername);
-            registry.add("spring.datasource.password", POSTGRES::getPassword);
-        } else {
-            registry.add("spring.datasource.url", () -> EXTERNAL_URL);
-            registry.add("spring.datasource.username", () -> EXTERNAL_USER);
-            registry.add("spring.datasource.password", () -> EXTERNAL_PASSWORD);
-        }
+        registry.add("spring.datasource.url", PostgresIntegrationTest::jdbcUrl);
+        registry.add("spring.datasource.username", () -> APP_USER);
+        registry.add("spring.datasource.password", () -> APP_PASSWORD);
+
+        // Flyway creates that role, so it necessarily connects as someone else.
+        registry.add("spring.flyway.url", PostgresIntegrationTest::jdbcUrl);
+        registry.add("spring.flyway.user", PostgresIntegrationTest::adminUser);
+        registry.add("spring.flyway.password", PostgresIntegrationTest::adminPassword);
+        registry.add("spring.flyway.placeholders.appRole", () -> APP_USER);
+        registry.add("spring.flyway.placeholders.appRolePassword", () -> APP_PASSWORD);
     }
 
     protected static final String FUND_ID = "northbank-pc-1";
@@ -118,12 +148,32 @@ public abstract class PostgresIntegrationTest {
     @Autowired protected PaymentRepository paymentRepository;
     @Autowired protected FundRepository fundRepository;
 
+    /**
+     * A second connection, as the administrative role, for the two jobs the application's own role
+     * is deliberately unable to do: emptying {@code events} between tests, and granting a privilege
+     * back so a test can reach the trigger behind the missing grant.
+     *
+     * <p>It is built directly rather than as a Spring bean. The point of this field is to be outside
+     * everything the application is wired with, so that nothing the engine does can reach it by
+     * accident — a test fixture that quietly hands production code an administrative connection
+     * would defeat the whole arrangement.
+     */
+    protected static final JdbcClient admin = JdbcClient.create(
+            new DriverManagerDataSource(jdbcUrl(), adminUser(), adminPassword()));
+
+    /** The role the application connects as, for tests that assert what it may and may not do. */
+    protected static String appRole() {
+        return APP_USER;
+    }
+
     @BeforeEach
     void resetState() {
-        // Truncation order follows the foreign keys. The events table is append-only to the
-        // application role, but the test role owns it and may truncate, which is the only reason
-        // this works — and the reason the trigger test asserts the application cannot.
-        jdbc.sql("""
+        // Truncation order follows the foreign keys, and this runs as the administrator: `events`
+        // is append-only to the application role, which has no TRUNCATE grant on it either, since
+        // truncation is exactly how a table is emptied without tripping a row trigger. The suite
+        // can still reset because it holds a second connection; the application cannot, which is
+        // what `eventsAreAppendOnly` asserts.
+        admin.sql("""
                 truncate table reconciliation_breaks, reconciliation_checks, payments,
                                funding_trades, period_results, redemption_requests,
                                subscription_requests, carried_forward_remainders,

@@ -16,10 +16,22 @@ build. They are a determinism regression test, and CI treats them as one.
 
 Tamper resistance is handled where it is handled in a real fund:
 
-- an append-only trigger on `events` that raises on `UPDATE` and `DELETE`
-- an immutability trigger on `policies`
-- an application role with no `UPDATE` or `DELETE` grant on either
+- an application role with no `UPDATE` or `DELETE` grant on `events` or `policies` (`V5`)
+- an append-only trigger on `events` that raises on `UPDATE` and `DELETE` (`V1`)
+- an immutability trigger on `policies` (`V2`)
 - an external auditor holding an independent copy
+
+The grant and the triggers are both kept, in that order, because they fail differently. A missing
+grant is a statement the role was never able to issue, which an auditor can verify from
+`information_schema.role_table_grants` without trusting any application code. A trigger is a
+statement that was issued and rejected, which is what still holds after someone grants the privilege
+back. `eventsAreAppendOnly` asserts both, granting each privilege back to reach the trigger —
+asserting only the trigger would pass equally well with no grants configured, which for a while was
+exactly the state of this repository.
+
+Ownership is untouched: the owner can re-grant whatever it revoked, which is why the external copy
+rather than the grant is the control that does not reduce to "trust the database role". This layer
+stops a stray `psql` session and a mistaken patch script, and claims nothing more.
 
 The digests deliberately exclude `recorded_at` and the engine version, so the same period replayed
 on a different day or a different build still matches. Two builds of the same engine *must* produce
