@@ -14,6 +14,10 @@ on:
 env:
   JAVA_VERSION: "21"
   REGISTRY: ghcr.io
+  # `github.repository` is `dharmi10/Sovereign--Redemption-Gating-Engine`, and a registry
+  # repository name must be lowercase, so this is the raw input to the reference rather than the
+  # reference itself. The `image` job lowercases it into an output that it and `deploy` both use;
+  # see the comment on that step for why the conversion cannot happen here.
   IMAGE_NAME: ${{ github.repository }}
 
 concurrency:
@@ -173,8 +177,20 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      reference: ${{ steps.reference.outputs.reference }}
     steps:
       - uses: actions/checkout@v4
+
+      # A registry repository name must be lowercase and this one is not, which failed the push
+      # for every build on main until it was fixed here. The conversion is a shell step because
+      # GitHub's expression syntax has no lowercase function — there is no `${{ lower(...) }}` —
+      # so `${IMAGE_NAME,,}` in bash is the available tool. It is published as a job output so the
+      # push below and the Cloud Run deploy that follows name the image identically; two
+      # independent expressions were how the mismatch stayed invisible in the first place.
+      - name: Resolve the image reference
+        id: reference
+        run: echo "reference=${REGISTRY}/${IMAGE_NAME,,}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
@@ -227,8 +243,8 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ steps.reference.outputs.reference }}:${{ github.sha }}
+            ${{ steps.reference.outputs.reference }}:latest
           build-args: |
             GIT_COMMIT=${{ github.sha }}
           cache-from: type=gha
@@ -288,7 +304,7 @@ jobs:
         with:
           service: ${{ vars.CLOUD_RUN_SERVICE }}
           region: ${{ vars.CLOUD_RUN_REGION }}
-          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          image: ${{ needs.image.outputs.reference }}:${{ github.sha }}
           flags: --port=8080 --cpu-boost --min-instances=0 --max-instances=4
           # Two roles, as V5 and application.yml describe. SOVEREIGN_DB_* is the administrative
           # pair Flyway migrates with; SOVEREIGN_APP_DB_* is the least-privilege role the service
@@ -330,7 +346,7 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Service | \`${{ vars.CLOUD_RUN_SERVICE }}\` (${{ vars.CLOUD_RUN_REGION }}) |"
-            echo "| Image | \`${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}\` |"
+            echo "| Image | \`${{ needs.image.outputs.reference }}:${{ github.sha }}\` |"
             echo "| URL | ${{ steps.deploy.outputs.url || 'not deployed' }} |"
             echo "| Smoke test | ${{ steps.smoke.outcome || 'skipped' }} |"
             echo "| Previous revision | \`${{ steps.current.outputs.revision || 'none' }}\` |"
